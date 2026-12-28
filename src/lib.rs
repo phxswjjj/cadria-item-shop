@@ -1,3 +1,5 @@
+pub mod recognition;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeState {
     Running,

@@ -1,11 +1,14 @@
 use cadria_item_shop::RuntimeState;
+use cadria_item_shop::recognition::{IconMatch, find_icons};
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Handle = *mut c_void;
 type WindowProc = unsafe extern "system" fn(Handle, u32, usize, isize) -> isize;
@@ -21,9 +24,26 @@ struct Rect {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Point {
     x: i32,
     y: i32,
+}
+
+#[repr(C)]
+struct PaintStruct {
+    dc: Handle,
+    erase: i32,
+    rect: Rect,
+    restore: i32,
+    incremental: i32,
+    reserved: [u8; 32],
+}
+
+#[repr(C)]
+struct Size {
+    width: i32,
+    height: i32,
 }
 
 #[repr(C)]
@@ -60,9 +80,30 @@ struct KeyboardEvent {
     extra_info: usize,
 }
 
+#[repr(C)]
+struct BitmapInfoHeader {
+    size: u32,
+    width: i32,
+    height: i32,
+    planes: u16,
+    bit_count: u16,
+    compression: u32,
+    size_image: u32,
+    x_pels_per_meter: i32,
+    y_pels_per_meter: i32,
+    colors_used: u32,
+    colors_important: u32,
+}
+
 #[allow(non_snake_case)]
 #[link(name = "user32")]
 unsafe extern "system" {
+    fn GetDC(window: Handle) -> Handle;
+    fn ReleaseDC(window: Handle, dc: Handle) -> i32;
+    fn BeginPaint(window: Handle, paint: *mut PaintStruct) -> Handle;
+    fn EndPaint(window: Handle, paint: *const PaintStruct) -> i32;
+    fn InvalidateRect(window: Handle, rect: *const Rect, erase: i32) -> i32;
+    fn FillRect(dc: Handle, rect: *const Rect, brush: Handle) -> i32;
     fn SetProcessDpiAwarenessContext(context: Handle) -> i32;
     fn RegisterClassW(class: *const WindowClass) -> u16;
     fn UnregisterClassW(name: *const u16, instance: Handle) -> i32;
@@ -113,7 +154,51 @@ unsafe extern "system" {
 #[allow(non_snake_case)]
 #[link(name = "gdi32")]
 unsafe extern "system" {
+    fn CreateCompatibleDC(dc: Handle) -> Handle;
+    fn DeleteDC(dc: Handle) -> i32;
+    fn CreateDIBSection(
+        dc: Handle,
+        info: *const BitmapInfoHeader,
+        usage: u32,
+        bits: *mut Handle,
+        section: Handle,
+        offset: u32,
+    ) -> Handle;
+    fn SelectObject(dc: Handle, object: Handle) -> Handle;
+    fn BitBlt(
+        dest: Handle,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        source: Handle,
+        source_x: i32,
+        source_y: i32,
+        operation: u32,
+    ) -> i32;
+    fn GdiFlush() -> i32;
     fn CreateSolidBrush(color: u32) -> Handle;
+    fn CreateFontW(
+        height: i32,
+        width: i32,
+        escapement: i32,
+        orientation: i32,
+        weight: i32,
+        italic: u32,
+        underline: u32,
+        strikeout: u32,
+        charset: u32,
+        output_precision: u32,
+        clip_precision: u32,
+        quality: u32,
+        pitch_and_family: u32,
+        face: *const u16,
+    ) -> Handle;
+    fn GetStockObject(index: i32) -> Handle;
+    fn GetTextExtentPoint32W(dc: Handle, text: *const u16, count: i32, size: *mut Size) -> i32;
+    fn SetTextColor(dc: Handle, color: u32) -> u32;
+    fn SetBkMode(dc: Handle, mode: i32) -> i32;
+    fn TextOutW(dc: Handle, x: i32, y: i32, text: *const u16, count: i32) -> i32;
     fn CreateRectRgn(left: i32, top: i32, right: i32, bottom: i32) -> Handle;
     fn CombineRgn(dest: Handle, first: Handle, second: Handle, mode: i32) -> i32;
     fn DeleteObject(object: Handle) -> i32;
@@ -149,10 +234,44 @@ const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const BORDER: i32 = 3;
+const LABEL_PADDING: i32 = 4;
+const OVERLAY_COLOR: u32 = 0x00ff_dc00;
+const WM_PAINT: u32 = 0x000f;
+const DEFAULT_GUI_FONT: i32 = 17;
+const SCAN_INTERVAL: Duration = Duration::from_millis(500);
 
 static STOP: AtomicBool = AtomicBool::new(false);
 static CAPS_ON: AtomicBool = AtomicBool::new(false);
 static CAPS_DOWN: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static LABEL_RECTS: RefCell<Vec<(Rect, &'static str)>> = const { RefCell::new(Vec::new()) };
+}
+
+struct LabelFont(Handle);
+
+impl LabelFont {
+    fn new() -> Self {
+        let face: Vec<u16> = "Microsoft JhengHei\0".encode_utf16().collect();
+        Self(unsafe { CreateFontW(-16, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 0, 0, face.as_ptr()) })
+    }
+
+    fn handle(&self) -> Handle {
+        if self.0.is_null() {
+            unsafe { GetStockObject(DEFAULT_GUI_FONT) }
+        } else {
+            self.0
+        }
+    }
+}
+
+impl Drop for LabelFont {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { DeleteObject(self.0) };
+        }
+    }
+}
 
 unsafe extern "system" fn keyboard_hook(code: i32, message: usize, data: isize) -> isize {
     if code >= 0 && data != 0 {
@@ -179,6 +298,42 @@ unsafe extern "system" fn window_proc(
     wparam: usize,
     lparam: isize,
 ) -> isize {
+    if message == WM_PAINT {
+        unsafe {
+            let mut paint: PaintStruct = zeroed();
+            let dc = BeginPaint(window, &mut paint);
+            if !dc.is_null() {
+                let font = LabelFont::new();
+                let previous_font = SelectObject(dc, font.handle());
+                SetTextColor(dc, 0);
+                SetBkMode(dc, 1);
+                let brush = CreateSolidBrush(OVERLAY_COLOR);
+                LABEL_RECTS.with(|rects| {
+                    for (rect, label) in rects.borrow().iter() {
+                        let text: Vec<u16> = label.encode_utf16().collect();
+                        if !brush.is_null() {
+                            FillRect(dc, rect, brush);
+                        }
+                        TextOutW(
+                            dc,
+                            rect.left + LABEL_PADDING,
+                            rect.top + LABEL_PADDING,
+                            text.as_ptr(),
+                            text.len() as i32,
+                        );
+                    }
+                });
+                if !brush.is_null() {
+                    DeleteObject(brush);
+                }
+                if !previous_font.is_null() {
+                    SelectObject(dc, previous_font);
+                }
+            }
+            EndPaint(window, &paint);
+        }
+        return 0;
+    }
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
 }
 
@@ -195,6 +350,50 @@ struct Overlay {
     instance: Handle,
     class_name: Vec<u16>,
     bounds: Option<Rect>,
+    marks: Vec<IconMatch>,
+}
+
+fn measure_label(window: Handle, label: &str) -> Size {
+    unsafe {
+        let dc = GetDC(window);
+        let mut size = Size {
+            width: 100,
+            height: 16,
+        };
+        if !dc.is_null() {
+            let font = LabelFont::new();
+            let previous = SelectObject(dc, font.handle());
+            let text: Vec<u16> = label.encode_utf16().collect();
+            GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &mut size);
+            if !previous.is_null() {
+                SelectObject(dc, previous);
+            }
+            ReleaseDC(window, dc);
+        }
+        Size {
+            width: size.width + LABEL_PADDING * 2,
+            height: size.height + LABEL_PADDING * 2,
+        }
+    }
+}
+
+fn label_rect(mark: IconMatch, width: i32, height: i32, size: &Size) -> Rect {
+    let left = (BORDER + mark.x as i32).clamp(BORDER, (width - BORDER - size.width).max(BORDER));
+    let top = BORDER + mark.y as i32;
+    let bottom = top + mark.height as i32;
+    let y = if top - size.height >= BORDER {
+        top - size.height
+    } else if bottom + size.height <= height - BORDER {
+        bottom
+    } else {
+        top.clamp(BORDER, (height - BORDER - size.height).max(BORDER))
+    };
+    Rect {
+        left,
+        top: y,
+        right: left + size.width,
+        bottom: y + size.height,
+    }
 }
 
 impl Overlay {
@@ -205,7 +404,7 @@ impl Overlay {
             if instance.is_null() {
                 return Err(io::Error::last_os_error());
             }
-            let brush = CreateSolidBrush(0x00ff_dc00);
+            let brush = CreateSolidBrush(OVERLAY_COLOR);
             if brush.is_null() {
                 return Err(io::Error::last_os_error());
             }
@@ -254,6 +453,7 @@ impl Overlay {
                 instance,
                 class_name,
                 bounds: None,
+                marks: Vec::new(),
             };
             if SetLayeredWindowAttributes(window, 0, 255, 2) == 0 {
                 return Err(io::Error::last_os_error());
@@ -262,8 +462,8 @@ impl Overlay {
         }
     }
 
-    fn show(&mut self, bounds: Rect) -> io::Result<()> {
-        if self.bounds == Some(bounds) {
+    fn show(&mut self, bounds: Rect, marks: &[IconMatch]) -> io::Result<()> {
+        if self.bounds == Some(bounds) && self.marks == marks {
             return Ok(());
         }
         let width = bounds.right - bounds.left + BORDER * 2;
@@ -304,14 +504,71 @@ impl Overlay {
                 DeleteObject(outer);
                 return Err(io::Error::last_os_error());
             }
+            let labels: Vec<(Rect, &'static str)> = marks
+                .iter()
+                .map(|&mark| {
+                    let label = mark.kind.label();
+                    let size = measure_label(self.window, label);
+                    (label_rect(mark, width, height, &size), label)
+                })
+                .collect();
+            for mark in marks {
+                let left = BORDER + mark.x as i32;
+                let top = BORDER + mark.y as i32;
+                let right = left + mark.width as i32;
+                let bottom = top + mark.height as i32;
+                let edge =
+                    CreateRectRgn(left - BORDER, top - BORDER, right + BORDER, bottom + BORDER);
+                let center = CreateRectRgn(left, top, right, bottom);
+                if edge.is_null() || center.is_null() {
+                    let error = io::Error::last_os_error();
+                    if !edge.is_null() {
+                        DeleteObject(edge);
+                    }
+                    if !center.is_null() {
+                        DeleteObject(center);
+                    }
+                    DeleteObject(outer);
+                    return Err(error);
+                }
+                let ring = CombineRgn(edge, edge, center, 4);
+                DeleteObject(center);
+                let joined = if ring != 0 {
+                    CombineRgn(outer, outer, edge, 2)
+                } else {
+                    0
+                };
+                DeleteObject(edge);
+                if joined == 0 {
+                    DeleteObject(outer);
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            for (label, _) in &labels {
+                let region = CreateRectRgn(label.left, label.top, label.right, label.bottom);
+                if region.is_null() {
+                    let error = io::Error::last_os_error();
+                    DeleteObject(outer);
+                    return Err(error);
+                }
+                let joined = CombineRgn(outer, outer, region, 2);
+                DeleteObject(region);
+                if joined == 0 {
+                    DeleteObject(outer);
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            LABEL_RECTS.with(|rects| *rects.borrow_mut() = labels);
             if SetWindowRgn(self.window, outer, 1) == 0 {
                 let error = io::Error::last_os_error();
                 DeleteObject(outer);
                 return Err(error);
             }
+            InvalidateRect(self.window, null(), 1);
             ShowWindow(self.window, SW_SHOWNOACTIVATE);
         }
         self.bounds = Some(bounds);
+        self.marks = marks.to_vec();
         Ok(())
     }
 
@@ -319,6 +576,8 @@ impl Overlay {
         if self.bounds.take().is_some() {
             unsafe { ShowWindow(self.window, SW_HIDE) };
         }
+        self.marks.clear();
+        LABEL_RECTS.with(|rects| rects.borrow_mut().clear());
     }
 }
 
@@ -369,6 +628,76 @@ fn foreground_bounds(title: &str, overlay: Handle) -> Option<Rect> {
     }
 }
 
+fn capture(bounds: Rect) -> Option<(Vec<u8>, usize, usize)> {
+    let width = bounds.right.checked_sub(bounds.left)?;
+    let height = bounds.bottom.checked_sub(bounds.top)?;
+    if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+        return None;
+    }
+    let length = (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(4)?;
+    if length > 160 * 1024 * 1024 {
+        return None;
+    }
+    unsafe {
+        let screen = GetDC(null_mut());
+        if screen.is_null() {
+            return None;
+        }
+        let dc = CreateCompatibleDC(screen);
+        if dc.is_null() {
+            ReleaseDC(null_mut(), screen);
+            return None;
+        }
+        let info = BitmapInfoHeader {
+            size: size_of::<BitmapInfoHeader>() as u32,
+            width,
+            height: -height,
+            planes: 1,
+            bit_count: 32,
+            compression: 0,
+            size_image: 0,
+            x_pels_per_meter: 0,
+            y_pels_per_meter: 0,
+            colors_used: 0,
+            colors_important: 0,
+        };
+        let mut bits = null_mut();
+        let bitmap = CreateDIBSection(screen, &info, 0, &mut bits, null_mut(), 0);
+        let mut result = None;
+        if !bitmap.is_null() && !bits.is_null() {
+            let previous = SelectObject(dc, bitmap);
+            if !previous.is_null() && previous as isize != -1 {
+                // SRCCOPY without CAPTUREBLT excludes layered overlay windows.
+                if BitBlt(
+                    dc,
+                    0,
+                    0,
+                    width,
+                    height,
+                    screen,
+                    bounds.left,
+                    bounds.top,
+                    0x00cc_0020,
+                ) != 0
+                {
+                    GdiFlush();
+                    let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), length).to_vec();
+                    result = Some((pixels, width as usize, height as usize));
+                }
+                SelectObject(dc, previous);
+            }
+        }
+        if !bitmap.is_null() {
+            DeleteObject(bitmap);
+        }
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), screen);
+        result
+    }
+}
+
 pub fn run(title: &str) -> io::Result<()> {
     unsafe { SetProcessDpiAwarenessContext(-4isize as Handle) };
     CAPS_ON.store(
@@ -389,6 +718,21 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut overlay = Overlay::new()?;
     let title = title.to_lowercase();
     let mut state = RuntimeState::Running;
+    let (frames, receive_frames) = mpsc::sync_channel::<(u64, Vec<u8>, usize, usize)>(1);
+    let (results, receive_results) = mpsc::channel::<(u64, Vec<IconMatch>)>();
+    thread::spawn(move || {
+        while let Ok((generation, pixels, width, height)) = receive_frames.recv() {
+            let marks = find_icons(&pixels, width, height);
+            if results.send((generation, marks)).is_err() {
+                break;
+            }
+        }
+    });
+    let mut previous_bounds = None;
+    let mut generation = 0u64;
+    let mut marks = Vec::new();
+    let mut pending = false;
+    let mut last_scan = Instant::now() - SCAN_INTERVAL;
     loop {
         unsafe {
             let mut message: Message = zeroed();
@@ -413,11 +757,86 @@ pub fn run(title: &str) -> io::Result<()> {
         } else {
             None
         };
+        if bounds != previous_bounds {
+            generation = generation.wrapping_add(1);
+            marks.clear();
+            previous_bounds = bounds;
+            last_scan = Instant::now() - SCAN_INTERVAL;
+        }
+        while let Ok((result_generation, found)) = receive_results.try_recv() {
+            pending = false;
+            if result_generation == generation {
+                marks = found;
+            }
+        }
         match bounds {
-            Some(bounds) => overlay.show(bounds)?,
+            Some(bounds) => {
+                overlay.show(bounds, &marks)?;
+                if !pending && last_scan.elapsed() >= SCAN_INTERVAL {
+                    last_scan = Instant::now();
+                    if let Some((pixels, width, height)) = capture(bounds) {
+                        pending = frames.try_send((generation, pixels, width, height)).is_ok();
+                    } else {
+                        marks.clear();
+                    }
+                }
+            }
             None => overlay.hide(),
         }
         thread::sleep(Duration::from_millis(25));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BORDER, IconMatch, Size, label_rect};
+    use cadria_item_shop::recognition::IconKind;
+
+    #[test]
+    fn label_appears_above_icon_and_stays_inside_window() {
+        let mark = IconMatch {
+            kind: IconKind::Tool,
+            x: 180,
+            y: 50,
+            width: 74,
+            height: 92,
+        };
+        let rect = label_rect(
+            mark,
+            260,
+            200,
+            &Size {
+                width: 110,
+                height: 24,
+            },
+        );
+        assert_eq!(rect.left, 147);
+        assert_eq!(rect.top, 29);
+        assert_eq!(rect.right, 260 - BORDER);
+        assert_eq!(rect.bottom, 53);
+    }
+
+    #[test]
+    fn label_appears_below_icon_near_top_edge() {
+        let mark = IconMatch {
+            kind: IconKind::Tool,
+            x: 10,
+            y: 0,
+            width: 74,
+            height: 92,
+        };
+        let rect = label_rect(
+            mark,
+            260,
+            200,
+            &Size {
+                width: 110,
+                height: 24,
+            },
+        );
+        assert_eq!(rect.left, 13);
+        assert_eq!(rect.top, 95);
+        assert_eq!(rect.bottom, 119);
+    }
 }
