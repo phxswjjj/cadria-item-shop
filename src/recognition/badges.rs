@@ -1,0 +1,541 @@
+use super::{IconKind, IconMatch, valid_frame};
+
+pub(super) struct Badge {
+    pub(super) kind: IconKind,
+    pub(super) width: usize,
+    pub(super) height: usize,
+    pub(super) pixels: &'static [u8],
+    pub(super) sizes: &'static [usize],
+}
+
+const COMPLETE: Badge = Badge {
+    kind: IconKind::GeneralWorkBarComplete,
+    width: 82,
+    height: 30,
+    pixels: include_bytes!("../../assets/general-work-bar-complete.bgra"),
+    sizes: &[49, 58, 68, 76, 82, 91, 103, 123, 148],
+};
+const COLLECT: Badge = Badge {
+    kind: IconKind::CollectResourceAction,
+    width: 110,
+    height: 99,
+    pixels: include_bytes!("../../assets/collect-resource-action.bgra"),
+    sizes: &[66, 78, 92, 102, 110, 122, 138, 150, 165, 182, 198],
+};
+
+impl Badge {
+    fn height(&self, width: usize) -> usize {
+        (width * self.height + self.width / 2) / self.width
+    }
+
+    fn mark(&self, x: usize, y: usize, width: usize) -> IconMatch {
+        IconMatch {
+            kind: self.kind,
+            x,
+            y,
+            width,
+            height: self.height(width),
+        }
+    }
+}
+
+pub(super) struct Probe {
+    x: usize,
+    y: usize,
+    linear: [u8; 3],
+    nearest: [u8; 3],
+}
+
+// Prepare scaled samples once per size, outside the screen search.
+pub(super) fn probes(
+    badge: &Badge,
+    width: usize,
+    height: usize,
+    columns: usize,
+    rows: usize,
+) -> Vec<Probe> {
+    let mut result = Vec::with_capacity(columns * rows);
+    let spread = if matches!(badge.kind, IconKind::Tool | IconKind::RobotWorkBarEmpty) {
+        0.96
+    } else {
+        0.8
+    };
+    let margin = (1.0 - spread) / 2.0;
+    for row in 0..rows {
+        let y = ((row * 2 + 1) as f64 / (rows * 2) as f64 * spread + margin) * (height - 1) as f64;
+        let y = y.round() as usize;
+        let sy = y as f64 * (badge.height - 1) as f64 / (height - 1) as f64;
+        let y0 = sy as usize;
+        let y1 = (y0 + 1).min(badge.height - 1);
+        let fy = sy - y0 as f64;
+        for col in 0..columns {
+            let x = ((col * 2 + 1) as f64 / (columns * 2) as f64 * spread + margin)
+                * (width - 1) as f64;
+            let x = x.round() as usize;
+            let sx = x as f64 * (badge.width - 1) as f64 / (width - 1) as f64;
+            let x0 = sx as usize;
+            let x1 = (x0 + 1).min(badge.width - 1);
+            let fx = sx - x0 as f64;
+            let mut linear = [0; 3];
+            let mut nearest = [0; 3];
+            for c in 0..3 {
+                let p = |xx, yy| f64::from(badge.pixels[(yy * badge.width + xx) * 4 + c]);
+                let top = p(x0, y0) * (1.0 - fx) + p(x1, y0) * fx;
+                let bottom = p(x0, y1) * (1.0 - fx) + p(x1, y1) * fx;
+                linear[c] = (top * (1.0 - fy) + bottom * fy).round() as u8;
+                nearest[c] = badge.pixels
+                    [((y * badge.height / height) * badge.width + x * badge.width / width) * 4 + c];
+            }
+            result.push(Probe {
+                x,
+                y,
+                linear,
+                nearest,
+            });
+        }
+    }
+    result
+}
+
+pub(super) fn score(
+    pixels: &[u8],
+    stride: usize,
+    x: usize,
+    y: usize,
+    probes: &[Probe],
+    limit: u32,
+) -> u32 {
+    let mut linear = 0u32;
+    let mut nearest = 0u32;
+    let count = (probes.len() * 3) as u32;
+    for probe in probes {
+        let i = ((y + probe.y) * stride + x + probe.x) * 4;
+        for c in 0..3 {
+            linear += u32::from(pixels[i + c].abs_diff(probe.linear[c]));
+            nearest += u32::from(pixels[i + c].abs_diff(probe.nearest[c]));
+        }
+        if linear > limit * count && nearest > limit * count {
+            return u32::MAX;
+        }
+    }
+    linear.min(nearest) / count
+}
+
+// Reject most screen positions using a few widely spaced samples.
+fn contrast_pair(probes: &[Probe]) -> (usize, usize, u16) {
+    let mut best = (0, 0, 0);
+    for (a, first) in probes.iter().enumerate() {
+        for (b, second) in probes.iter().enumerate().skip(a + 1) {
+            let contrast = (0..3)
+                .map(|c| u16::from(first.linear[c].abs_diff(second.linear[c])))
+                .sum();
+            if contrast > best.2 {
+                best = (a, b, contrast);
+            }
+        }
+    }
+    best
+}
+
+fn may_match(
+    pixels: &[u8],
+    stride: usize,
+    x: usize,
+    y: usize,
+    probes: &[Probe],
+    pair: (usize, usize, u16),
+) -> bool {
+    let a = &probes[pair.0];
+    let b = &probes[pair.1];
+    let ia = ((y + a.y) * stride + x + a.x) * 4;
+    let ib = ((y + b.y) * stride + x + b.x) * 4;
+    let contrast: u16 = (0..3)
+        .map(|c| u16::from(pixels[ia + c].abs_diff(pixels[ib + c])))
+        .sum();
+    if contrast < pair.2 * 2 / 5 {
+        return false;
+    }
+    let mut hits = 0;
+    for index in [1, 5, 8, 12, 15, 18, 22] {
+        let probe = &probes[index];
+        let i = ((y + probe.y) * stride + x + probe.x) * 4;
+        let mut linear = 0u16;
+        let mut nearest = 0u16;
+        for c in 0..3 {
+            linear += u16::from(pixels[i + c].abs_diff(probe.linear[c]));
+            nearest += u16::from(pixels[i + c].abs_diff(probe.nearest[c]));
+        }
+        hits += usize::from(linear.min(nearest) <= 165);
+        if hits >= 4 {
+            return true;
+        }
+    }
+    false
+}
+
+fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<IconMatch> {
+    // Collect cheap candidates first. Refining every overlapping grid position
+    // repeats the same work many times on bright game interfaces.
+    let mut seeds = Vec::new();
+    for &size in badge.sizes {
+        let h = badge.height(size);
+        if size > width || h > height {
+            continue;
+        }
+        let coarse = probes(badge, size, h, 6, 4);
+        let pair = contrast_pair(&coarse);
+        for y in (0..=height - h).step_by(3) {
+            for x in (0..=width - size).step_by(3) {
+                if !may_match(pixels, width, x, y, &coarse, pair) {
+                    continue;
+                }
+                let error = score(pixels, width, x, y, &coarse, 65);
+                if error != u32::MAX {
+                    seeds.push((error, x, y, size, h));
+                }
+            }
+        }
+    }
+    seeds.sort_unstable_by_key(|seed| seed.0);
+    let mut found: Vec<(u32, IconMatch)> = Vec::new();
+    for (_, x, y, size, h) in seeds {
+        let cx = x + size / 2;
+        let cy = y + h / 2;
+        if found.iter().any(|(_, m)| {
+            cx.abs_diff(m.x + m.width / 2) < size.min(m.width) / 3
+                && cy.abs_diff(m.y + m.height / 2) < h.min(m.height) / 3
+        }) {
+            continue;
+        }
+        let mut best = None;
+        for w in (size.saturating_sub(6).max(2)..=size + 6).step_by(2) {
+            let rh = badge.height(w);
+            if w > width || rh > height || rh < 2 {
+                continue;
+            }
+            let fine = probes(badge, w, rh, 16, 8);
+            let left = cx.saturating_sub(w / 2);
+            let top = cy.saturating_sub(rh / 2);
+            for yy in top.saturating_sub(3)..=top.saturating_add(3).min(height - rh) {
+                for xx in left.saturating_sub(3)..=left.saturating_add(3).min(width - w) {
+                    let error = score(pixels, width, xx, yy, &fine, 20);
+                    if error != u32::MAX && best.is_none_or(|(old, _, _, _)| error < old) {
+                        best = Some((error, xx, yy, w));
+                    }
+                }
+            }
+        }
+        if let Some((error, xx, yy, w)) = best {
+            found.push((error, badge.mark(xx, yy, w)));
+        }
+    }
+    found.sort_unstable_by_key(|(error, _)| *error);
+    found.truncate(32);
+    found.into_iter().map(|(_, mark)| mark).collect()
+}
+
+// Stable text and outline pixels in the supplied completion badge. These
+// reject most positions before the more detailed comparison.
+const COMPLETE_ANCHORS: [(usize, usize); 8] = [
+    (25, 7),
+    (50, 15),
+    (67, 10),
+    (33, 8),
+    (21, 25),
+    (37, 10),
+    (42, 25),
+    (62, 10),
+];
+
+fn find_complete_sizes(
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+    sizes: impl IntoIterator<Item = usize>,
+) -> Vec<IconMatch> {
+    let mut candidates = Vec::new();
+    for size in sizes {
+        if !(49..=148).contains(&size) {
+            continue;
+        }
+        let h = COMPLETE.height(size);
+        if size > width || h > height {
+            continue;
+        }
+        let anchors: Vec<_> = COMPLETE_ANCHORS
+            .iter()
+            .map(|&(sx, sy)| {
+                let x = (sx * (size - 1) + 40) / 81;
+                let y = (sy * (h - 1) + 14) / 29;
+                let source = (sy * COMPLETE.width + sx) * 4;
+                (
+                    x,
+                    y,
+                    [
+                        COMPLETE.pixels[source],
+                        COMPLETE.pixels[source + 1],
+                        COMPLETE.pixels[source + 2],
+                    ],
+                )
+            })
+            .collect();
+        let fine = probes(&COMPLETE, size, h, 16, 8);
+        for y in 0..=height - h {
+            for x in 0..=width - size {
+                let mut hits = 0;
+                for (i, &(dx, dy, color)) in anchors.iter().enumerate() {
+                    let p = ((y + dy) * width + x + dx) * 4;
+                    let error: u16 = (0..3)
+                        .map(|c| u16::from(pixels[p + c].abs_diff(color[c])))
+                        .sum();
+                    hits += usize::from(error <= 90);
+                    if hits + anchors.len() - i - 1 < 6 {
+                        break;
+                    }
+                }
+                if hits < 6 {
+                    continue;
+                }
+                let error = score(pixels, width, x, y, &fine, 20);
+                if error != u32::MAX {
+                    candidates.push((error, COMPLETE.mark(x, y, size)));
+                }
+            }
+        }
+    }
+    candidates.sort_unstable_by_key(|(error, _)| *error);
+    let mut found: Vec<IconMatch> = Vec::new();
+    for (_, mark) in candidates {
+        if !found.iter().any(|other| super::overlaps(*other, mark)) {
+            found.push(mark);
+            if found.len() == 32 {
+                break;
+            }
+        }
+    }
+    found
+}
+
+fn find_complete(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    let native = find_complete_sizes(pixels, width, height, [82]);
+    if !native.is_empty() {
+        return native;
+    }
+    find_complete_sizes(
+        pixels,
+        width,
+        height,
+        (49..=148).step_by(2).filter(|&w| w != 82),
+    )
+}
+
+pub(super) fn find_complete_at_width(
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+    size: usize,
+) -> Vec<IconMatch> {
+    if !valid_frame(pixels, width, height) {
+        return Vec::new();
+    }
+    find_complete_sizes(pixels, width, height, [size])
+}
+pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -> Vec<IconMatch> {
+    if !valid_frame(pixels, width, height) {
+        return Vec::new();
+    }
+    if kind == IconKind::GeneralWorkBarComplete {
+        return find_complete(pixels, width, height);
+    }
+    let badge = match kind {
+        IconKind::CollectResourceAction => &COLLECT,
+        _ => return Vec::new(),
+    };
+    find_badge(pixels, width, height, badge)
+}
+
+pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconMatch) -> bool {
+    if !valid_frame(pixels, width, height)
+        || previous.width < 2
+        || previous.height < 2
+        || previous
+            .x
+            .checked_add(previous.width)
+            .is_none_or(|x| x > width)
+        || previous
+            .y
+            .checked_add(previous.height)
+            .is_none_or(|y| y > height)
+    {
+        return false;
+    }
+    let badge = match previous.kind {
+        IconKind::GeneralWorkBarComplete => &COMPLETE,
+        IconKind::CollectResourceAction => &COLLECT,
+        _ => return false,
+    };
+    let fine = probes(badge, previous.width, previous.height, 16, 8);
+    for y in
+        previous.y.saturating_sub(2)..=previous.y.saturating_add(2).min(height - previous.height)
+    {
+        for x in
+            previous.x.saturating_sub(2)..=previous.x.saturating_add(2).min(width - previous.width)
+        {
+            if score(pixels, width, x, y, &fine, 20) != u32::MAX {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub(super) fn belongs_to(empty: IconMatch, complete: IconMatch) -> bool {
+    let cx = complete.x + complete.width / 2;
+    let cy = complete.y + complete.height / 2;
+    cx >= empty.x
+        && cx <= empty.x + empty.width
+        && cy >= empty.y + empty.height * 2 / 3
+        && cy <= empty.y + empty.height + empty.height / 4
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_completed_labels_in_game_screen() {
+        let frame = include_bytes!("../../tests/fixtures/completed-work-bars-screen.bgra");
+        let found = find(frame, 753, 124, IconKind::GeneralWorkBarComplete);
+        assert_eq!(found.len(), 3, "{found:?}");
+        for x in [16, 108, 201] {
+            assert!(
+                found
+                    .iter()
+                    .any(|mark| mark.x.abs_diff(x) <= 2 && mark.y.abs_diff(89) <= 2),
+                "{found:?}"
+            );
+        }
+        for mark in found {
+            assert!(verify(frame, 753, 124, mark), "{mark:?}");
+            // Match the small screen capture used by the Windows overlay.
+            let left = mark.x.saturating_sub(3);
+            let top = mark.y.saturating_sub(3);
+            let right = (mark.x + mark.width + 3).min(753);
+            let bottom = (mark.y + mark.height + 3).min(124);
+            let crop_width = right - left;
+            let mut crop = Vec::new();
+            for y in top..bottom {
+                crop.extend_from_slice(&frame[(y * 753 + left) * 4..(y * 753 + right) * 4]);
+            }
+            let local = IconMatch {
+                x: mark.x - left,
+                y: mark.y - top,
+                ..mark
+            };
+            assert!(verify(&crop, crop_width, bottom - top, local), "{local:?}");
+        }
+    }
+
+    #[test]
+    fn detects_badges_at_multiple_scales_and_removes_disappeared_marks() {
+        for (badge, sizes) in [
+            (&COMPLETE, [49, 72, 87, 103, 123]),
+            (&COLLECT, [66, 96, 117, 150, 165]),
+        ] {
+            for size in sizes {
+                let (width, height) = (300, 200);
+                let mut frame = vec![32; width * height * 4];
+                let expected = badge.mark(31, 17, size);
+                for y in 0..expected.height {
+                    for x in 0..size {
+                        let source = ((y * badge.height / expected.height) * badge.width
+                            + x * badge.width / size)
+                            * 4;
+                        let dest = ((expected.y + y) * width + expected.x + x) * 4;
+                        frame[dest..dest + 4].copy_from_slice(&badge.pixels[source..source + 4]);
+                    }
+                }
+                let found = find(&frame, width, height, badge.kind);
+                let detected = found.iter().find(|m| {
+                    m.x.abs_diff(expected.x) <= 3
+                        && m.y.abs_diff(expected.y) <= 3
+                        && m.width.abs_diff(size) <= 6
+                });
+                assert!(
+                    detected.is_some(),
+                    "{:?} size={size} found={found:?}",
+                    badge.kind
+                );
+                assert!(verify(&frame, width, height, *detected.unwrap()));
+                frame.fill(32);
+                assert!(!verify(&frame, width, height, expected));
+                assert!(find(&frame, width, height, badge.kind).is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn completion_replaces_only_the_nearby_empty_work_bar() {
+        let empty = IconMatch {
+            kind: IconKind::Tool,
+            x: 20,
+            y: 10,
+            width: 100,
+            height: 125,
+        };
+        assert!(belongs_to(empty, COMPLETE.mark(30, 115, 82)));
+        assert!(!belongs_to(empty, COMPLETE.mark(180, 115, 82)));
+        assert!(!belongs_to(empty, COMPLETE.mark(30, 20, 82)));
+    }
+
+    #[test]
+    fn recognizes_resampled_badges_without_confusing_their_labels() {
+        for badge in [&COMPLETE, &COLLECT] {
+            let (width, height) = (300, 200);
+            let target = badge.mark(
+                41,
+                29,
+                if badge.kind == IconKind::GeneralWorkBarComplete {
+                    87
+                } else {
+                    117
+                },
+            );
+            let mut frame = vec![32; width * height * 4];
+            for y in 0..target.height {
+                for x in 0..target.width {
+                    let sx = x as f64 * (badge.width - 1) as f64 / (target.width - 1) as f64;
+                    let sy = y as f64 * (badge.height - 1) as f64 / (target.height - 1) as f64;
+                    let x0 = sx as usize;
+                    let y0 = sy as usize;
+                    let x1 = (x0 + 1).min(badge.width - 1);
+                    let y1 = (y0 + 1).min(badge.height - 1);
+                    let fx = sx - x0 as f64;
+                    let fy = sy - y0 as f64;
+                    let dest = ((target.y + y) * width + target.x + x) * 4;
+                    for c in 0..3 {
+                        let p = |xx, yy| f64::from(badge.pixels[(yy * badge.width + xx) * 4 + c]);
+                        let top = p(x0, y0) * (1.0 - fx) + p(x1, y0) * fx;
+                        let bottom = p(x0, y1) * (1.0 - fx) + p(x1, y1) * fx;
+                        frame[dest + c] =
+                            ((top * (1.0 - fy) + bottom * fy).round() as u8).saturating_add(2);
+                    }
+                }
+            }
+            let found = find(&frame, width, height, badge.kind);
+            assert!(
+                found
+                    .iter()
+                    .any(|m| m.x.abs_diff(target.x) <= 4 && m.y.abs_diff(target.y) <= 4),
+                "{:?}: {found:?}",
+                badge.kind
+            );
+            let other = if badge.kind == IconKind::GeneralWorkBarComplete {
+                IconKind::CollectResourceAction
+            } else {
+                IconKind::GeneralWorkBarComplete
+            };
+            assert!(find(&frame, width, height, other).is_empty());
+        }
+    }
+}

@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>圖示辨識指南 · Cadria Item Shop</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f5f8; --panel: #fff; --ink: #172536; --muted: #536477;
+      --line: #d8e0e8; --accent: #006b78; --soft: #e1f3f3; --code: #edf1f5;
+      --blue: #1671b8; --gold: #96600b;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101820; --panel: #19242e; --ink: #ecf2f7; --muted: #adbdcc;
+        --line: #344653; --accent: #71d9dd; --soft: #213d44; --code: #24333f;
+        --blue: #73b8f2; --gold: #f2c16a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; }
+    main, nav, header > div { max-width: 1080px; margin: auto; padding-inline: 24px; }
+    header { background: var(--panel); border-bottom: 1px solid var(--line); }
+    header > div { padding-block: 36px 26px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.9rem, 4vw, 3rem); letter-spacing: -.035em; line-height: 1.2; }
+    h2 { font-size: 1.55rem; margin-bottom: 14px; }
+    h3 { font-size: 1.13rem; }
+    .eyebrow { color: var(--accent); font-weight: 700; letter-spacing: .08em; font-size: .8rem; margin-bottom: 8px; }
+    .sub, .muted, figcaption, small { color: var(--muted); }
+    .sub { margin-top: 10px; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px 22px; padding-block: 12px; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    nav a { font-weight: 650; text-decoration: none; }
+    nav a:hover, nav a:focus-visible { text-decoration: underline; }
+    section { margin-block: 26px; scroll-margin-top: 12px; }
+    .panel, article { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; }
+    .regions { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+    .region svg { display: block; width: 100%; height: auto; margin-bottom: 12px; }
+    .region p, article p { margin-top: 6px; }
+    .tag { display: inline-block; border-radius: 99px; padding: 2px 9px; background: var(--soft); color: var(--accent); font-size: .8rem; font-weight: 700; margin: 4px 4px 0 0; }
+    .cards { grid-template-columns: repeat(auto-fit, minmax(min(285px, 100%), 1fr)); }
+    figure { margin: 0; }
+    .picture { min-height: 132px; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 12px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--code); }
+    .picture img { max-width: 100%; max-height: 110px; object-fit: contain; }
+    .picture .small { max-height: 64px; }
+    .variants { align-items: end; }
+    .variants img { max-width: 29%; }
+    dl { margin: 12px 0 0; }
+    dt { font-size: .78rem; font-weight: 750; color: var(--muted); margin-top: 8px; }
+    dd { margin: 0; }
+    code { background: var(--code); border-radius: 4px; padding: 1px 4px; font: .89em/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+    ol, ul { padding-left: 1.5em; margin-block: 8px 0; }
+    li + li { margin-top: 5px; }
+    .note { border-left: 4px solid var(--accent); background: var(--soft); border-radius: 6px; padding: 12px 16px; margin-top: 14px; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; text-align: left; min-width: 580px; }
+    th, td { border-bottom: 1px solid var(--line); padding: 10px 8px; vertical-align: top; }
+    th { color: var(--muted); font-size: .84rem; }
+    tr:last-child td { border-bottom: 0; }
+    footer { padding: 10px 0 34px; color: var(--muted); font-size: .88rem; }
+    .screen { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">CADRIA ITEM SHOP · 技術文件</p>
+      <h1>圖示辨識指南</h1>
+      <p class="sub">目前使用的圖片範本、搜尋區域、標記規則與特殊比對方式。</p>
+    </div>
+    <nav aria-label="文件導覽">
+      <a href="#regions">搜尋範圍</a><a href="#templates">圖片範本</a>
+      <a href="#methods">辨識方式</a><a href="#timing">更新頻率</a><a href="#verify">驗證與限制</a>
+    </nav>
+  </header>
+  <main>
+    <section id="regions">
+      <h2>搜尋範圍</h2>
+      <div class="grid regions">
+        <article class="region">
+          <svg viewBox="0 0 240 140" role="img" aria-label="遊戲視窗底部百分之三十為搜尋區域">
+            <rect x="1" y="1" width="238" height="138" rx="8" fill="#aebbc8" fill-opacity=".22" stroke="#8295a6"/>
+            <path d="M1 98 H239 V131 Q239 139 231 139 H9 Q1 139 1 131Z" fill="#1596a0" fill-opacity=".5"/>
+            <path d="M1 98 H239" stroke="#007d88" stroke-dasharray="5 3"/>
+            <text x="120" y="121" text-anchor="middle" font-size="14" fill="#123842" font-weight="700">底部 30%</text>
+          </svg>
+          <h3>一般作業欄</h3>
+          <p>空欄位與完成標記皆搜尋視窗底部 30% 的全寬區域。</p>
+        </article>
+        <article class="region">
+          <svg viewBox="0 0 240 140" role="img" aria-label="遊戲視窗右上方為資源展開與關閉按鈕搜尋區域">
+            <rect x="1" y="1" width="238" height="138" rx="8" fill="#aebbc8" fill-opacity=".22" stroke="#8295a6"/>
+            <path d="M156 1 H231 Q239 1 239 9 V49 H156Z" fill="#1596a0" fill-opacity=".5"/>
+            <path d="M156 1 V49 H239" stroke="#007d88" stroke-dasharray="5 3" fill="none"/>
+            <text x="197" y="29" text-anchor="middle" font-size="13" fill="#123842" font-weight="700">右上</text>
+          </svg>
+          <h3>收資源按鈕</h3>
+          <p>視窗右上方，寬與高各取 35%，每邊至少 256 像素，最大不超過視窗。</p>
+        </article>
+        <article class="region">
+          <svg viewBox="0 0 240 140" role="img" aria-label="機器人作業欄及收取資源搜尋整個遊戲視窗">
+            <rect x="1" y="1" width="238" height="138" rx="8" fill="#1596a0" fill-opacity=".5" stroke="#8295a6"/>
+            <text x="120" y="75" text-anchor="middle" font-size="15" fill="#123842" font-weight="700">整個視窗</text>
+          </svg>
+          <h3>機器人與收取資源</h3>
+          <p>機器人空欄位及收取資源圖樣搜尋整個遊戲視窗。</p>
+        </article>
+      </div>
+      <p class="note">示意圖以遊戲視窗邊界為基準。程式只在標題符合且位於前景的視窗啟用搜尋；Caps Lock 開啟時暫停，F12 結束。</p>
+    </section>
+    <section id="templates">
+      <h2>圖片範本</h2>
+      <p class="muted">點選圖片可開啟原始 PNG。程式內嵌對應的 BGRA 檔案進行比對。</p>
+      <div class="grid cards">
+        <article>
+          <figure>
+            <div class="picture variants">
+              <a href="../assets/tool-icon.png"><img src="../assets/tool-icon.png" alt="123 × 152 一般作業欄空欄位"></a>
+              <a href="../assets/general-work-bar-empty-small.png"><img src="../assets/general-work-bar-empty-small.png" alt="83 × 103 空欄位"></a>
+              <a href="../assets/general-work-bar-empty-compact.png"><img src="../assets/general-work-bar-empty-compact.png" alt="73 × 91 空欄位"></a>
+            </div>
+            <h3>一般作業欄(空)</h3>
+            <figcaption>123 × 152、83 × 103、73 × 91 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>底部 30%</dd><dt>特殊作法</dt><dd>多尺寸範本、金色右邊框預篩、取樣比對，並與機器人範本比較。</dd></dl>
+        </article>
+        <article>
+          <figure>
+            <div class="picture"><a href="../assets/general-work-bar-complete.png"><img class="small" src="../assets/general-work-bar-complete.png" alt="完成文字圖樣"></a></div>
+            <h3>一般作業欄(完成)</h3>
+            <figcaption>82 × 30 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>底部 30%</dd><dt>特殊作法</dt><dd>先比對文字與描邊的 8 個取樣點，再做細部比對。標框涵蓋文字圖樣。</dd></dl>
+        </article>
+        <article>
+          <figure>
+            <div class="picture"><a href="../assets/robot-work-bar-empty.png"><img src="../assets/robot-work-bar-empty.png" alt="機器人作業欄空欄位"></a></div>
+            <h3>機器人作業欄(空)</h3>
+            <figcaption>119 × 150 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>整個視窗</dd><dt>特殊作法</dt><dd>與一般空欄位共用作業欄比對流程，依較佳的範本分數分類。</dd></dl>
+        </article>
+        <article>
+          <figure>
+            <div class="picture"><a href="../assets/collect-resource-action.png"><img src="../assets/collect-resource-action.png" alt="收取資源箱子及文字"></a></div>
+            <h3>收取資源</h3>
+            <figcaption>110 × 99 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>整個視窗</dd><dt>特殊作法</dt><dd>比對箱子與文字，使用縮放取樣及局部位置、尺寸調整。</dd></dl>
+        </article>
+        <article>
+          <figure>
+            <div class="picture"><a href="../assets/resource-expanded.png"><img class="small" src="../assets/resource-expanded.png" alt="收資源展開箭頭"></a></div>
+            <h3>收資源(展開)</h3>
+            <figcaption>61 × 55 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>右上方 35%，每邊至少 256 像素</dd><dt>特殊作法</dt><dd>與關閉狀態共用金色圓框搜尋，再比較中央箭頭。</dd></dl>
+        </article>
+        <article>
+          <figure>
+            <div class="picture"><a href="../assets/resource-closed.png"><img class="small" src="../assets/resource-closed.png" alt="收資源關閉箭頭"></a></div>
+            <h3>收資源(關閉)</h3>
+            <figcaption>64 × 56 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>右上方 35%，每邊至少 256 像素</dd><dt>特殊作法</dt><dd>找到按鈕後持續檢查箭頭，狀態切換時更新標籤。</dd></dl>
+        </article>
+      </div>
+    </section>
+    <section id="methods" class="panel">
+      <h2>辨識與標記方式</h2>
+      <ol>
+        <li><strong>擷取畫面</strong>　Windows 取得前景視窗邊界，依圖示類型擷取整個視窗或指定區域。畫面以由上至下的 BGRA 像素交給辨識器。</li>
+        <li><strong>搜尋作業欄</strong>　先檢查右側金色邊框，再用多尺寸的粗略取樣篩選位置。候選位置經細部比對與尺寸調整後，與一般及機器人範本比較。</li>
+        <li><strong>搜尋完成狀態</strong>　以文字和描邊的 8 個固定取樣點預篩，至少 6 點符合後再做細部比對。先搜尋已知寬度，連續 20 次未找到時重新搜尋其他尺寸；視窗尺寸改變時重設。</li>
+        <li><strong>搜尋資源按鈕</strong>　先檢查金色圓框與灰色中央，再比較兩種箭頭。候選需通過分數門檻，且兩種狀態分數要有足夠差距。</li>
+        <li><strong>更新標記</strong>　將區域內座標換回視窗座標，使用青色框與名稱顯示。找到完成標記時，抑制同一作業欄的空欄位標記。</li>
+        <li><strong>持續複查</strong>　每次事件迴圈擷取標記附近的小區域，確認圖樣仍存在。資源箭頭使用取樣指紋判斷是否需要重新分類。</li>
+      </ol>
+      <p class="note">這些流程只顯示標記。程式目前不會因辨識結果而自動點擊。</p>
+    </section>
+    <section id="timing" class="panel">
+      <h2>更新頻率</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>圖示</th><th>新位置搜尋間隔</th><th>已找到位置</th></tr></thead>
+          <tbody>
+            <tr><td>一般作業欄(空)</td><td>100 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>一般作業欄(完成)</td><td>100 ms</td><td>事件迴圈複查；另外記住最近使用的寬度</td></tr>
+            <tr><td>機器人作業欄(空)、收取資源</td><td>500 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>收資源(展開／關閉)</td><td>100 ms</td><td>箭頭變化時重新分類；消失時隱藏，追蹤資料最多保留 2 秒</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">事件迴圈休眠約 25 ms。搜尋間隔是排程目標，實際延遲還包含畫面擷取、辨識與工作執行緒處理時間。</p>
+    </section>
+    <section id="verify" class="panel">
+      <h2>驗證與限制</h2>
+      <p>下圖為遊戲截圖的底部裁切，包含三個完成標記及倒數中的作業欄。回歸測試檢查三個完成位置與局部複查。</p>
+      <figure>
+        <a href="../tests/fixtures/completed-work-bars-screen.png"><img class="screen" src="../tests/fixtures/completed-work-bars-screen.png" alt="底部三個完成文字及其他倒數作業欄的遊戲截圖"></a>
+      </figure>
+      <ul>
+        <li>遊戲更新、縮放、遮擋或畫面擷取異常可能造成漏辨識。</li>
+        <li>完成狀態依文字圖樣辨識。其他介面若使用相同圖樣，可能產生誤判。</li>
+        <li>建議使用視窗或無邊框視窗模式，避免獨佔全螢幕影響外部標記。</li>
+      </ul>
+      <p class="note">驗證指令使用 <code>cargo test</code>、<code>cargo fmt --check</code> 與 <code>cargo clippy --all-targets -- -D warnings</code>。</p>
+    </section>
+    <footer>
+      程式來源 <a href="../src/recognition.rs">recognition.rs</a> ·
+      <a href="../src/recognition/badges.rs">badges.rs</a> ·
+      <a href="../src/windows.rs">windows.rs</a>
+    </footer>
+  </main>
+</body>
+</html>
