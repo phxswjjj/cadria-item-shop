@@ -1,6 +1,7 @@
 use cadria_item_shop::RuntimeState;
 use cadria_item_shop::recognition::{
-    IconMatch, classify_resource_at, find_resource_icons, find_tool_icons,
+    IconMatch, classify_resource_at, find_general_work_bar_icons, find_resource_icons,
+    find_robot_work_bar_icons, verify_work_bar_at,
 };
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -240,7 +241,8 @@ const LABEL_PADDING: i32 = 4;
 const OVERLAY_COLOR: u32 = 0x00ff_dc00;
 const WM_PAINT: u32 = 0x000f;
 const DEFAULT_GUI_FONT: i32 = 17;
-const TOOL_SCAN_INTERVAL: Duration = Duration::from_millis(500);
+const GENERAL_SCAN_INTERVAL: Duration = Duration::from_millis(100);
+const ROBOT_SCAN_INTERVAL: Duration = Duration::from_millis(500);
 const RESOURCE_SCAN_INTERVAL: Duration = Duration::from_millis(100);
 const TRACK_RETENTION: Duration = Duration::from_secs(2);
 
@@ -730,8 +732,71 @@ fn resource_search_bounds(bounds: Rect) -> Option<(Rect, usize)> {
     ))
 }
 
+fn general_search_bounds(bounds: Rect) -> Option<(Rect, usize)> {
+    let height = bounds.bottom.checked_sub(bounds.top)?;
+    if height <= 0 || bounds.right <= bounds.left {
+        return None;
+    }
+    let offset_y = (i64::from(height) * 70 / 100) as i32;
+    Some((
+        Rect {
+            top: bounds.top + offset_y,
+            ..bounds
+        },
+        offset_y as usize,
+    ))
+}
+
+fn work_bar_is_visible(bounds: Rect, mark: IconMatch) -> bool {
+    let Some(window_width) = bounds
+        .right
+        .checked_sub(bounds.left)
+        .and_then(|n| usize::try_from(n).ok())
+    else {
+        return false;
+    };
+    let Some(window_height) = bounds
+        .bottom
+        .checked_sub(bounds.top)
+        .and_then(|n| usize::try_from(n).ok())
+    else {
+        return false;
+    };
+    let Some(mark_right) = mark.x.checked_add(mark.width) else {
+        return false;
+    };
+    let Some(mark_bottom) = mark.y.checked_add(mark.height) else {
+        return false;
+    };
+    if mark_right > window_width || mark_bottom > window_height {
+        return false;
+    }
+    let left = mark.x.saturating_sub(3);
+    let top = mark.y.saturating_sub(3);
+    let patch = Rect {
+        left: bounds.left + left as i32,
+        top: bounds.top + top as i32,
+        right: bounds.left + mark_right.saturating_add(3).min(window_width) as i32,
+        bottom: bounds.top + mark_bottom.saturating_add(3).min(window_height) as i32,
+    };
+    let Some((pixels, width, height)) = capture(patch) else {
+        return false;
+    };
+    verify_work_bar_at(
+        &pixels,
+        width,
+        height,
+        IconMatch {
+            x: mark.x - left,
+            y: mark.y - top,
+            ..mark
+        },
+    )
+}
+
 enum ScanResult {
-    Tools(u64, Vec<IconMatch>),
+    General(u64, Vec<IconMatch>),
+    Robot(u64, Vec<IconMatch>),
     Resources(u64, Vec<IconMatch>),
 }
 
@@ -836,16 +901,35 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut overlay = Overlay::new()?;
     let title = title.to_lowercase();
     let mut state = RuntimeState::Running;
-    let (tool_frames, receive_tool_frames) = mpsc::sync_channel::<(u64, Vec<u8>, usize, usize)>(1);
+    let (general_frames, receive_general_frames) =
+        mpsc::sync_channel::<(u64, usize, Vec<u8>, usize, usize)>(1);
+    let (robot_frames, receive_robot_frames) =
+        mpsc::sync_channel::<(u64, Vec<u8>, usize, usize)>(1);
     let (resource_frames, receive_resource_frames) =
         mpsc::sync_channel::<(u64, usize, Vec<u8>, usize, usize)>(1);
     let (results, receive_results) = mpsc::channel::<ScanResult>();
-    let tool_results = results.clone();
+    let general_results = results.clone();
     thread::spawn(move || {
-        while let Ok((generation, pixels, width, height)) = receive_tool_frames.recv() {
-            let marks = find_tool_icons(&pixels, width, height);
-            if tool_results
-                .send(ScanResult::Tools(generation, marks))
+        while let Ok((generation, offset_y, pixels, width, height)) = receive_general_frames.recv()
+        {
+            let mut marks = find_general_work_bar_icons(&pixels, width, height);
+            for mark in &mut marks {
+                mark.y += offset_y;
+            }
+            if general_results
+                .send(ScanResult::General(generation, marks))
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    let robot_results = results.clone();
+    thread::spawn(move || {
+        while let Ok((generation, pixels, width, height)) = receive_robot_frames.recv() {
+            let marks = find_robot_work_bar_icons(&pixels, width, height);
+            if robot_results
+                .send(ScanResult::Robot(generation, marks))
                 .is_err()
             {
                 break;
@@ -869,11 +953,14 @@ pub fn run(title: &str) -> io::Result<()> {
     });
     let mut previous_bounds = None;
     let mut generation = 0u64;
-    let mut tool_marks = Vec::new();
+    let mut general_marks = Vec::new();
+    let mut robot_marks = Vec::new();
     let mut resource_tracks: Vec<ResourceTrack> = Vec::new();
-    let mut tool_pending = false;
+    let mut general_pending = false;
+    let mut robot_pending = false;
     let mut resource_pending = false;
-    let mut last_tool_scan = Instant::now() - TOOL_SCAN_INTERVAL;
+    let mut last_general_scan = Instant::now() - GENERAL_SCAN_INTERVAL;
+    let mut last_robot_scan = Instant::now() - ROBOT_SCAN_INTERVAL;
     let mut last_resource_scan = Instant::now() - RESOURCE_SCAN_INTERVAL;
     loop {
         unsafe {
@@ -901,18 +988,26 @@ pub fn run(title: &str) -> io::Result<()> {
         };
         if bounds != previous_bounds {
             generation = generation.wrapping_add(1);
-            tool_marks.clear();
+            general_marks.clear();
+            robot_marks.clear();
             resource_tracks.clear();
             previous_bounds = bounds;
-            last_tool_scan = Instant::now() - TOOL_SCAN_INTERVAL;
+            last_general_scan = Instant::now() - GENERAL_SCAN_INTERVAL;
+            last_robot_scan = Instant::now() - ROBOT_SCAN_INTERVAL;
             last_resource_scan = Instant::now() - RESOURCE_SCAN_INTERVAL;
         }
         while let Ok(result) = receive_results.try_recv() {
             match result {
-                ScanResult::Tools(result_generation, found) => {
-                    tool_pending = false;
+                ScanResult::General(result_generation, found) => {
+                    general_pending = false;
                     if result_generation == generation {
-                        tool_marks = found;
+                        general_marks = found;
+                    }
+                }
+                ScanResult::Robot(result_generation, found) => {
+                    robot_pending = false;
+                    if result_generation == generation {
+                        robot_marks = found;
                     }
                 }
                 ScanResult::Resources(result_generation, found) => {
@@ -940,7 +1035,10 @@ pub fn run(title: &str) -> io::Result<()> {
                 }
                 resource_tracks
                     .retain(|track| now.duration_since(track.last_seen) < TRACK_RETENTION);
-                let mut visible_marks = tool_marks.clone();
+                general_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                robot_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                let mut visible_marks = general_marks.clone();
+                visible_marks.extend_from_slice(&robot_marks);
                 visible_marks.extend(
                     resource_tracks
                         .iter()
@@ -948,14 +1046,26 @@ pub fn run(title: &str) -> io::Result<()> {
                         .map(|track| track.mark),
                 );
                 overlay.show(bounds, &visible_marks)?;
-                if !tool_pending && last_tool_scan.elapsed() >= TOOL_SCAN_INTERVAL {
-                    last_tool_scan = Instant::now();
+                if !general_pending && last_general_scan.elapsed() >= GENERAL_SCAN_INTERVAL {
+                    last_general_scan = Instant::now();
+                    if let Some((region, offset_y)) = general_search_bounds(bounds)
+                        && let Some((pixels, width, height)) = capture(region)
+                    {
+                        general_pending = general_frames
+                            .try_send((generation, offset_y, pixels, width, height))
+                            .is_ok();
+                    } else {
+                        general_marks.clear();
+                    }
+                }
+                if !robot_pending && last_robot_scan.elapsed() >= ROBOT_SCAN_INTERVAL {
+                    last_robot_scan = Instant::now();
                     if let Some((pixels, width, height)) = capture(bounds) {
-                        tool_pending = tool_frames
+                        robot_pending = robot_frames
                             .try_send((generation, pixels, width, height))
                             .is_ok();
                     } else {
-                        tool_marks.clear();
+                        robot_marks.clear();
                     }
                 }
                 if !resource_pending && last_resource_scan.elapsed() >= RESOURCE_SCAN_INTERVAL {
@@ -979,8 +1089,8 @@ pub fn run(title: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BORDER, IconMatch, Rect, Size, arrow_fingerprint, label_rect, resource_search_bounds,
-        same_resource_position,
+        BORDER, IconMatch, Rect, Size, arrow_fingerprint, general_search_bounds, label_rect,
+        resource_search_bounds, same_resource_position,
     };
     use cadria_item_shop::recognition::IconKind;
 
@@ -1089,5 +1199,25 @@ mod tests {
         assert!(region == small);
         assert_eq!(offset_x, 0);
         assert!(resource_search_bounds(Rect { right: 10, ..small }).is_none());
+    }
+
+    #[test]
+    fn general_search_uses_bottom_thirty_percent() {
+        let bounds = Rect {
+            left: -1920,
+            top: 100,
+            right: 0,
+            bottom: 1180,
+        };
+        let (region, offset_y) = general_search_bounds(bounds).unwrap();
+        assert!(region == Rect { top: 856, ..bounds });
+        assert_eq!(offset_y, 756);
+        assert!(
+            general_search_bounds(Rect {
+                bottom: 50,
+                ..bounds
+            })
+            .is_none()
+        );
     }
 }

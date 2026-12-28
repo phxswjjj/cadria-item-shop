@@ -6,6 +6,7 @@ const TEMPLATE: &[u8; TEMPLATE_WIDTH * TEMPLATE_HEIGHT * 4] =
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconKind {
     Tool,
+    RobotWorkBarEmpty,
     CollectResourcesExpanded,
     CollectResourcesClosed,
 }
@@ -13,7 +14,8 @@ pub enum IconKind {
 impl IconKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Tool => "tool-icon.png",
+            Self::Tool => "一般作業欄(空)",
+            Self::RobotWorkBarEmpty => "機器人作業欄(空)",
             Self::CollectResourcesExpanded => "收資源(展開)",
             Self::CollectResourcesClosed => "收資源(關閉)",
         }
@@ -49,6 +51,27 @@ const TEMPLATES: &[Template] = &[
         height: 56,
         pixels: include_bytes!("../assets/resource-closed.bgra"),
         widths: &[38, 48, 58, 64, 74, 83, 96, 112, 128],
+    },
+    Template {
+        kind: IconKind::RobotWorkBarEmpty,
+        width: 119,
+        height: 150,
+        pixels: include_bytes!("../assets/robot-work-bar-empty.bgra"),
+        widths: &[72, 89, 107, 119, 136, 155, 178, 208, 238],
+    },
+    Template {
+        kind: IconKind::Tool,
+        width: 83,
+        height: 103,
+        pixels: include_bytes!("../assets/general-work-bar-empty-small.bgra"),
+        widths: &[50, 62, 75, 83, 95, 108, 124, 145, 166],
+    },
+    Template {
+        kind: IconKind::Tool,
+        width: 73,
+        height: 91,
+        pixels: include_bytes!("../assets/general-work-bar-empty-compact.bgra"),
+        widths: &[44, 55, 66, 73, 84, 95, 110, 128, 146],
     },
 ];
 
@@ -132,9 +155,71 @@ fn overlaps(a: IconMatch, b: IconMatch) -> bool {
     intersection * 3 > union
 }
 
-fn find_tool(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+// All work bars have a gold strip on their right edge. Check that strip
+// before evaluating the more expensive template samples.
+fn has_work_bar_rim(pixels: &[u8], stride: usize, x: usize, y: usize, w: usize, h: usize) -> bool {
+    let row = (y + h / 2) * stride;
+    [91, 95, 98].into_iter().any(|percent| {
+        let i = (row + x + w * percent / 100) * 4;
+        is_gold(&pixels[i..i + 3])
+    })
+}
+
+// Compare the same normalized positions for every template. Bilinear sampling
+// avoids favoring a different template merely because its native size is close
+// to the displayed size.
+fn work_bar_score(
+    pixels: &[u8],
+    stride: usize,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+    template: &Template,
+) -> u32 {
+    let mut error = 0u32;
+    let mut nearest_error = 0u32;
+    for row in 1..=8 {
+        let py = row * (h - 1) / 9;
+        let sy = py as f64 * (template.height - 1) as f64 / (h - 1) as f64;
+        let y0 = sy as usize;
+        let y1 = (y0 + 1).min(template.height - 1);
+        let fy = sy - y0 as f64;
+        for col in 1..=7 {
+            let px = col * (w - 1) / 8;
+            let sx = px as f64 * (template.width - 1) as f64 / (w - 1) as f64;
+            let x0 = sx as usize;
+            let x1 = (x0 + 1).min(template.width - 1);
+            let fx = sx - x0 as f64;
+            let target = ((y + py) * stride + x + px) * 4;
+            let nearest =
+                ((py * template.height / h) * template.width + px * template.width / w) * 4;
+            for c in 0..3 {
+                let p = |xx, yy| f64::from(template.pixels[(yy * template.width + xx) * 4 + c]);
+                let top = p(x0, y0) * (1.0 - fx) + p(x1, y0) * fx;
+                let bottom = p(x0, y1) * (1.0 - fx) + p(x1, y1) * fx;
+                error += u32::from(
+                    pixels[target + c].abs_diff((top * (1.0 - fy) + bottom * fy).round() as u8),
+                );
+                nearest_error +=
+                    u32::from(pixels[target + c].abs_diff(template.pixels[nearest + c]));
+            }
+        }
+    }
+    error.min(nearest_error) / 168
+}
+
+fn find_work_bars(
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+    kind: Option<IconKind>,
+) -> Vec<IconMatch> {
     let mut candidates = Vec::new();
-    for template in &TEMPLATES[..1] {
+    for template in TEMPLATES.iter().filter(|template| {
+        matches!(template.kind, IconKind::Tool | IconKind::RobotWorkBarEmpty)
+            && kind.is_none_or(|kind| template.kind == kind)
+    }) {
         for &icon_width in template.widths {
             let icon_height = (icon_width * template.height + template.width / 2) / template.width;
             if icon_width > width || icon_height > height {
@@ -146,7 +231,9 @@ fn find_tool(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
             let max_y = height - icon_height;
             for y in (0..=max_y).step_by(4) {
                 for x in (0..=max_x).step_by(4) {
-                    if difference(pixels, width, x, y, &coarse, 42) == u32::MAX {
+                    if !has_work_bar_rim(pixels, width, x, y, icon_width, icon_height)
+                        || difference(pixels, width, x, y, &coarse, 42) == u32::MAX
+                    {
                         continue;
                     }
                     let mut best = None;
@@ -176,8 +263,42 @@ fn find_tool(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
     }
     candidates.sort_unstable_by_key(|(score, _)| *score);
     let mut matches = Vec::new();
-    for (_, candidate) in candidates {
+    for (_, mut candidate) in candidates {
         if !matches.iter().any(|&found| overlaps(candidate, found)) {
+            let mut best_score = u32::MAX;
+            for template in TEMPLATES.iter().filter(|template| {
+                matches!(template.kind, IconKind::Tool | IconKind::RobotWorkBarEmpty)
+            }) {
+                for w in candidate.width * 85 / 100..=candidate.width * 115 / 100 {
+                    let h = (w * template.height + template.width / 2) / template.width;
+                    if w < 2 || h < 2 || w > width || h > height {
+                        continue;
+                    }
+                    let center_y = candidate
+                        .y
+                        .saturating_add(candidate.height / 2)
+                        .saturating_sub(h / 2);
+                    let center_x = candidate
+                        .x
+                        .saturating_add(candidate.width / 2)
+                        .saturating_sub(w / 2);
+                    for y in center_y.saturating_sub(2)..=center_y.saturating_add(2).min(height - h)
+                    {
+                        for x in
+                            center_x.saturating_sub(2)..=center_x.saturating_add(2).min(width - w)
+                        {
+                            let score = work_bar_score(pixels, width, x, y, w, h, template);
+                            if score < best_score {
+                                best_score = score;
+                                candidate.kind = template.kind;
+                            }
+                        }
+                    }
+                }
+            }
+            if kind.is_some_and(|kind| candidate.kind != kind) {
+                continue;
+            }
             matches.push(candidate);
             if matches.len() == 32 {
                 break;
@@ -185,6 +306,96 @@ fn find_tool(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
         }
     }
     matches
+}
+
+fn find_tool(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    find_work_bars(pixels, width, height, None)
+}
+
+/// Search the supplied frame or crop for general work bars.
+pub fn find_general_work_bar_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    if !valid_frame(pixels, width, height) {
+        return Vec::new();
+    }
+    find_work_bars(pixels, width, height, Some(IconKind::Tool))
+}
+
+/// Search the supplied frame or crop for robot work bars.
+pub fn find_robot_work_bar_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    if !valid_frame(pixels, width, height) {
+        return Vec::new();
+    }
+    find_work_bars(pixels, width, height, Some(IconKind::RobotWorkBarEmpty))
+}
+
+/// Verify a tracked work bar in a small crop. Coordinates are crop-relative.
+pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: IconMatch) -> bool {
+    if !valid_frame(pixels, width, height)
+        || previous.width < 2
+        || previous.height < 2
+        || previous
+            .x
+            .checked_add(previous.width)
+            .is_none_or(|x| x > width)
+        || previous
+            .y
+            .checked_add(previous.height)
+            .is_none_or(|y| y > height)
+        || !matches!(previous.kind, IconKind::Tool | IconKind::RobotWorkBarEmpty)
+    {
+        return false;
+    }
+    let templates: Vec<_> = TEMPLATES
+        .iter()
+        .filter(|template| matches!(template.kind, IconKind::Tool | IconKind::RobotWorkBarEmpty))
+        .map(|template| {
+            (
+                template,
+                samples(template, previous.width, previous.height, 12, 15),
+            )
+        })
+        .collect();
+    let classify = |x, y| {
+        if !templates
+            .iter()
+            .any(|(_, fine)| difference(pixels, width, x, y, fine, 22) != u32::MAX)
+        {
+            return None;
+        }
+        templates
+            .iter()
+            .map(|(template, _)| {
+                (
+                    work_bar_score(
+                        pixels,
+                        width,
+                        x,
+                        y,
+                        previous.width,
+                        previous.height,
+                        template,
+                    ),
+                    template.kind,
+                )
+            })
+            .min_by_key(|(score, _)| *score)
+    };
+    let mut best = classify(previous.x, previous.y);
+    if best.is_some_and(|(score, _)| score <= 2) {
+        return best.is_some_and(|(_, kind)| kind == previous.kind);
+    }
+    let max_x = width - previous.width;
+    let max_y = height - previous.height;
+    for y in previous.y.saturating_sub(2)..=previous.y.saturating_add(2).min(max_y) {
+        for x in previous.x.saturating_sub(2)..=previous.x.saturating_add(2).min(max_x) {
+            if let Some(candidate) = classify(x, y)
+                && best.is_none_or(|(score, _)| candidate.0 < score)
+            {
+                best = Some(candidate);
+            }
+        }
+    }
+    best.is_some_and(|(_, kind)| kind == previous.kind)
 }
 
 #[derive(Clone, Copy)]
@@ -312,7 +523,7 @@ pub fn classify_resource_at(
         return None;
     }
     let previous_template = match previous.kind {
-        IconKind::Tool => return None,
+        IconKind::Tool | IconKind::RobotWorkBarEmpty => return None,
         IconKind::CollectResourcesExpanded => &TEMPLATES[1],
         IconKind::CollectResourcesClosed => &TEMPLATES[2],
     };
@@ -327,7 +538,7 @@ pub fn classify_resource_at(
     };
     let classify = |radius: usize| {
         let mut scores: [Option<(u32, IconMatch)>; 2] = [None, None];
-        for (i, template) in TEMPLATES[1..].iter().enumerate() {
+        for (i, template) in TEMPLATES[1..3].iter().enumerate() {
             let nominal = target_width(template)?;
             for size in nominal.saturating_sub(radius).max(1)..=nominal.saturating_add(radius) {
                 for y in cy.saturating_sub(radius.min(2))..=cy.saturating_add(radius.min(2)) {
@@ -363,7 +574,7 @@ fn find_resources(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> 
                 if rim_score(pixels, width, left, top, size).is_some() {
                     let cx = left + size / 2;
                     let cy = top + h / 2;
-                    let score = TEMPLATES[1..]
+                    let score = TEMPLATES[1..3]
                         .iter()
                         .filter_map(|t| {
                             resource_score(pixels, width, cx, cy, size, t).map(|(score, _)| score)
@@ -490,6 +701,181 @@ pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> 
 mod tests {
     use super::*;
 
+    #[test]
+    fn verifies_tracked_work_bars_and_rejects_disappearance() {
+        for template in TEMPLATES.iter().filter(|template| {
+            matches!(template.kind, IconKind::Tool | IconKind::RobotWorkBarEmpty)
+        }) {
+            let width = template.width + 6;
+            let height = template.height + 6;
+            let mut crop = vec![32; width * height * 4];
+            for y in 0..template.height {
+                let src = y * template.width * 4;
+                let dst = ((y + 3) * width + 3) * 4;
+                crop[dst..dst + template.width * 4]
+                    .copy_from_slice(&template.pixels[src..src + template.width * 4]);
+            }
+            let mark = IconMatch {
+                kind: template.kind,
+                x: 3,
+                y: 3,
+                width: template.width,
+                height: template.height,
+            };
+            assert!(verify_work_bar_at(&crop, width, height, mark));
+            assert!(verify_work_bar_at(
+                &crop,
+                width,
+                height,
+                IconMatch { x: 2, y: 4, ..mark }
+            ));
+            crop.fill(32);
+            assert!(!verify_work_bar_at(&crop, width, height, mark));
+            assert!(!verify_work_bar_at(
+                &crop,
+                width,
+                height,
+                IconMatch {
+                    x: usize::MAX,
+                    ..mark
+                }
+            ));
+        }
+    }
+
+    #[test]
+    fn searches_general_and_robot_work_bars_independently() {
+        let general = &TEMPLATES[0];
+        let robot = &TEMPLATES[3];
+        assert_eq!(
+            find_general_work_bar_icons(general.pixels, general.width, general.height).len(),
+            1
+        );
+        assert!(
+            find_robot_work_bar_icons(general.pixels, general.width, general.height).is_empty()
+        );
+        assert_eq!(
+            find_robot_work_bar_icons(robot.pixels, robot.width, robot.height).len(),
+            1
+        );
+        assert!(find_general_work_bar_icons(robot.pixels, robot.width, robot.height).is_empty());
+        assert!(find_general_work_bar_icons(&[], 1, 1).is_empty());
+        assert!(find_robot_work_bar_icons(&[], 1, 1).is_empty());
+    }
+
+    #[test]
+    fn verifies_discovered_work_bars_at_scaled_sizes() {
+        for (template, displayed_width) in [
+            (&TEMPLATES[0], 123),
+            (&TEMPLATES[4], 83),
+            (&TEMPLATES[5], 69),
+            (&TEMPLATES[3], 107),
+        ] {
+            let displayed_height =
+                (displayed_width * template.height + template.width / 2) / template.width;
+            let (width, height) = (320, 240);
+            let (left, top) = (31, 37);
+            let mut frame = vec![32; width * height * 4];
+            for y in 0..displayed_height {
+                for x in 0..displayed_width {
+                    let sx = x as f64 * (template.width - 1) as f64 / (displayed_width - 1) as f64;
+                    let sy =
+                        y as f64 * (template.height - 1) as f64 / (displayed_height - 1) as f64;
+                    let (x0, y0) = (sx as usize, sy as usize);
+                    let (x1, y1) = (
+                        (x0 + 1).min(template.width - 1),
+                        (y0 + 1).min(template.height - 1),
+                    );
+                    let (fx, fy) = (sx - x0 as f64, sy - y0 as f64);
+                    let dst = ((top + y) * width + left + x) * 4;
+                    for c in 0..3 {
+                        let p =
+                            |xx, yy| f64::from(template.pixels[(yy * template.width + xx) * 4 + c]);
+                        let upper = p(x0, y0) * (1.0 - fx) + p(x1, y0) * fx;
+                        let lower = p(x0, y1) * (1.0 - fx) + p(x1, y1) * fx;
+                        frame[dst + c] = (upper * (1.0 - fy) + lower * fy).round() as u8;
+                    }
+                }
+            }
+            let found = match template.kind {
+                IconKind::Tool => find_general_work_bar_icons(&frame, width, height),
+                _ => find_robot_work_bar_icons(&frame, width, height),
+            };
+            let other = match template.kind {
+                IconKind::Tool => find_robot_work_bar_icons(&frame, width, height),
+                _ => find_general_work_bar_icons(&frame, width, height),
+            };
+            assert!(other.is_empty(), "{displayed_width}: {other:?}");
+            assert_eq!(found.len(), 1, "{displayed_width}: {found:?}");
+            let mark = found[0];
+            let crop_width = mark.width + 6;
+            let crop_height = mark.height + 6;
+            let mut crop = vec![0; crop_width * crop_height * 4];
+            for y in 0..crop_height {
+                let src = ((mark.y - 3 + y) * width + mark.x - 3) * 4;
+                let dst = y * crop_width * 4;
+                crop[dst..dst + crop_width * 4].copy_from_slice(&frame[src..src + crop_width * 4]);
+            }
+            let relative = IconMatch { x: 3, y: 3, ..mark };
+            assert!(
+                verify_work_bar_at(&crop, crop_width, crop_height, relative),
+                "{mark:?}"
+            );
+            crop.fill(32);
+            assert!(!verify_work_bar_at(
+                &crop,
+                crop_width,
+                crop_height,
+                relative
+            ));
+        }
+    }
+
+    #[test]
+    fn removes_old_mark_when_another_work_bar_replaces_it() {
+        for (old, replacement) in [
+            (IconKind::Tool, &TEMPLATES[3]),
+            (IconKind::RobotWorkBarEmpty, &TEMPLATES[0]),
+        ] {
+            let (width, height) = (129, 158);
+            let mut frame = vec![0; width * height * 4];
+            for y in 0..152 {
+                for x in 0..123 {
+                    let source = ((y * replacement.height / 152) * replacement.width
+                        + x * replacement.width / 123)
+                        * 4;
+                    let dest = ((y + 3) * width + x + 3) * 4;
+                    frame[dest..dest + 4].copy_from_slice(&replacement.pixels[source..source + 4]);
+                }
+            }
+            assert!(
+                !verify_work_bar_at(
+                    &frame,
+                    width,
+                    height,
+                    IconMatch {
+                        kind: old,
+                        x: 3,
+                        y: 3,
+                        width: 123,
+                        height: 152,
+                    }
+                ),
+                "old={old:?} replacement={:?} scores={:?}",
+                replacement.kind,
+                TEMPLATES
+                    .iter()
+                    .filter(|t| matches!(t.kind, IconKind::Tool | IconKind::RobotWorkBarEmpty))
+                    .map(|t| (
+                        t.kind,
+                        t.width,
+                        work_bar_score(&frame, width, 3, 3, 123, 152, t)
+                    ))
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
     fn resource_crop(
         template: &Template,
         size: usize,
@@ -596,6 +982,190 @@ mod tests {
             }),
             "{matches:?}"
         );
+    }
+
+    #[test]
+    fn distinguishes_general_and_robot_work_bars() {
+        let robot = &TEMPLATES[3];
+        let old = IconMatch {
+            kind: IconKind::Tool,
+            x: 0,
+            y: 0,
+            width: TEMPLATE_WIDTH,
+            height: TEMPLATE_HEIGHT,
+        };
+        let new = IconMatch {
+            kind: IconKind::RobotWorkBarEmpty,
+            x: 0,
+            y: 0,
+            width: robot.width,
+            height: robot.height,
+        };
+        assert_eq!(
+            find_tool_icons(TEMPLATE, TEMPLATE_WIDTH, TEMPLATE_HEIGHT),
+            vec![old]
+        );
+        assert_eq!(
+            find_tool_icons(robot.pixels, robot.width, robot.height),
+            vec![new]
+        );
+        assert!(classify_resource_at(robot.pixels, robot.width, robot.height, new).is_none());
+        assert_eq!(IconKind::Tool.label(), "一般作業欄(空)");
+        assert_eq!(IconKind::RobotWorkBarEmpty.label(), "機器人作業欄(空)");
+
+        let mut image = scene(&[(13, 19, TEMPLATE_WIDTH)]);
+        for y in 0..robot.height {
+            let source = y * robot.width * 4;
+            let dest = ((52 + y) * 420 + 225) * 4;
+            image[dest..dest + robot.width * 4]
+                .copy_from_slice(&robot.pixels[source..source + robot.width * 4]);
+        }
+        let found = find_tool_icons(&image, 420, 260);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found.contains(&IconMatch {
+            x: 13,
+            y: 19,
+            ..old
+        }));
+        assert!(found.contains(&IconMatch {
+            x: 225,
+            y: 52,
+            ..new
+        }));
+    }
+
+    #[test]
+    fn distinguishes_scaled_work_bars() {
+        for (template, sizes) in [
+            (&TEMPLATES[0], [92, 123, 160]),
+            (&TEMPLATES[3], [89, 119, 155]),
+        ] {
+            for width in sizes {
+                let height = (width * template.height + template.width / 2) / template.width;
+                let (frame_width, frame_height, left, top) = (300, 260, 33, 35);
+                let mut frame = vec![32; frame_width * frame_height * 4];
+                for y in 0..height {
+                    for x in 0..width {
+                        let src = ((y * template.height / height) * template.width
+                            + x * template.width / width)
+                            * 4;
+                        let dest = ((top + y) * frame_width + left + x) * 4;
+                        frame[dest..dest + 4].copy_from_slice(&template.pixels[src..src + 4]);
+                    }
+                }
+                let found = find_tool_icons(&frame, frame_width, frame_height);
+                assert_eq!(found.len(), 1, "{width}: {found:?}");
+                assert_eq!(found[0].kind, template.kind, "{width}: {found:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn recognizes_small_general_work_bar_with_other_work_bars() {
+        let small = &TEMPLATES[4];
+        let found = find_tool_icons(small.pixels, small.width, small.height);
+        assert_eq!(
+            found,
+            vec![IconMatch {
+                kind: IconKind::Tool,
+                x: 0,
+                y: 0,
+                width: small.width,
+                height: small.height,
+            }]
+        );
+
+        let (width, height) = (500, 240);
+        let mut frame = vec![32; width * height * 4];
+        let placements = [
+            (&TEMPLATES[0], 15, 25),
+            (small, 165, 33),
+            (&TEMPLATES[3], 310, 28),
+        ];
+        for (template, left, top) in placements {
+            for y in 0..template.height {
+                let src = y * template.width * 4;
+                let dest = ((top + y) * width + left) * 4;
+                frame[dest..dest + template.width * 4]
+                    .copy_from_slice(&template.pixels[src..src + template.width * 4]);
+            }
+        }
+        let found = find_tool_icons(&frame, width, height);
+        assert_eq!(found.len(), 3, "{found:?}");
+        for (template, left, top) in placements {
+            assert!(
+                found.iter().any(|mark| mark.kind == template.kind
+                    && mark.x.abs_diff(left) <= 2
+                    && mark.y.abs_diff(top) <= 2
+                    && mark.width.abs_diff(template.width) <= 2),
+                "{found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn recognizes_compact_general_work_bar_in_screenshots() {
+        let compact = &TEMPLATES[5];
+        assert_eq!(
+            find_tool_icons(compact.pixels, compact.width, compact.height),
+            vec![IconMatch {
+                kind: IconKind::Tool,
+                x: 0,
+                y: 0,
+                width: 73,
+                height: 91,
+            }]
+        );
+
+        for (left, top) in [(32, 32), (33, 35), (35, 34), (36, 36)] {
+            let (width, height) = (240, 240);
+            let mut frame = vec![32; width * height * 4];
+            for y in 0..compact.height {
+                let src = y * compact.width * 4;
+                let dst = ((top + y) * width + left) * 4;
+                frame[dst..dst + compact.width * 4]
+                    .copy_from_slice(&compact.pixels[src..src + compact.width * 4]);
+            }
+            let found = find_tool_icons(&frame, width, height);
+            assert_eq!(found.len(), 1, "{left},{top}: {found:?}");
+            assert_eq!(found[0].kind, IconKind::Tool);
+            assert!(found[0].x.abs_diff(left) <= 2 && found[0].y.abs_diff(top) <= 2);
+        }
+    }
+
+    #[test]
+    fn distinguishes_compact_general_and_robot_work_bars_at_scale() {
+        let (width, height) = (580, 260);
+        let placements = [
+            (&TEMPLATES[0], 123, 12, 18),
+            (&TEMPLATES[4], 83, 160, 28),
+            (&TEMPLATES[5], 73, 275, 39),
+            (&TEMPLATES[3], 119, 410, 25),
+        ];
+        let mut frame = vec![32; width * height * 4];
+        for (template, size, left, top) in placements {
+            let h = (size * template.height + template.width / 2) / template.width;
+            for y in 0..h {
+                for x in 0..size {
+                    let src = ((y * template.height / h) * template.width
+                        + x * template.width / size)
+                        * 4;
+                    let dst = ((top + y) * width + left + x) * 4;
+                    frame[dst..dst + 4].copy_from_slice(&template.pixels[src..src + 4]);
+                }
+            }
+        }
+        let found = find_tool_icons(&frame, width, height);
+        assert_eq!(found.len(), placements.len(), "{found:?}");
+        for (template, size, left, top) in placements {
+            assert!(
+                found.iter().any(|mark| mark.kind == template.kind
+                    && mark.x.abs_diff(left) <= 2
+                    && mark.y.abs_diff(top) <= 2
+                    && mark.width.abs_diff(size) <= 2),
+                "{found:?}"
+            );
+        }
     }
 
     #[test]
@@ -726,7 +1296,7 @@ mod tests {
             width: 64,
             height: 56,
         }));
-        assert_eq!(IconKind::Tool.label(), "tool-icon.png");
+        assert_eq!(IconKind::Tool.label(), "一般作業欄(空)");
         assert_eq!(IconKind::CollectResourcesExpanded.label(), "收資源(展開)");
         assert_eq!(IconKind::CollectResourcesClosed.label(), "收資源(關閉)");
     }
