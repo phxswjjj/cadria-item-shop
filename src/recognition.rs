@@ -132,18 +132,9 @@ fn overlaps(a: IconMatch, b: IconMatch) -> bool {
     intersection * 3 > union
 }
 
-/// Find the supplied icons in a top-down, tightly packed BGRA image.
-pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
-    if width
-        .checked_mul(height)
-        .and_then(|size| size.checked_mul(4))
-        != Some(pixels.len())
-    {
-        return Vec::new();
-    }
-
+fn find_tool(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
     let mut candidates = Vec::new();
-    for template in TEMPLATES {
+    for template in &TEMPLATES[..1] {
         for &icon_width in template.widths {
             let icon_height = (icon_width * template.height + template.width / 2) / template.width;
             if icon_width > width || icon_height > height {
@@ -196,9 +187,375 @@ pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> 
     matches
 }
 
+#[derive(Clone, Copy)]
+struct ResourceCandidate {
+    cx: usize,
+    cy: usize,
+    width: usize,
+    score: u32,
+}
+
+// Both resource buttons have the same gold rim. Search for that rim once, then
+// compare the arrow against both templates at the refined position and scale.
+const RIM_POINTS: [(usize, usize); 8] = [
+    (50, 15),
+    (50, 85),
+    (15, 50),
+    (85, 50),
+    (25, 25),
+    (75, 25),
+    (25, 75),
+    (75, 75),
+];
+const RESOURCE_WIDTHS: [usize; 12] = [30, 36, 43, 51, 61, 72, 86, 102, 121, 144, 171, 203];
+
+fn is_gold(pixel: &[u8]) -> bool {
+    let (b, g, r) = (
+        u16::from(pixel[0]),
+        u16::from(pixel[1]),
+        u16::from(pixel[2]),
+    );
+    r >= 150 && g >= 100 && r >= b + 60 && g >= b + 35
+}
+
+fn resource_height(width: usize) -> usize {
+    (width * 9 + 5) / 10
+}
+
+fn rim_score(pixels: &[u8], stride: usize, left: usize, top: usize, width: usize) -> Option<u32> {
+    let height = resource_height(width);
+    let mut hits = 0;
+    for (index, (x, y)) in RIM_POINTS.into_iter().enumerate() {
+        let i = ((top + y * height / 100) * stride + left + x * width / 100) * 4;
+        hits += u32::from(is_gold(&pixels[i..i + 3]));
+        if hits + ((7 - index) as u32) < 7 {
+            return None;
+        }
+    }
+    if hits < 7 {
+        return None;
+    }
+    // The button's arrow is grey, unlike the yellow rim.
+    let center = ((top + height / 2) * stride + left + width / 2) * 4;
+    let p = &pixels[center..center + 3];
+    if p[0].abs_diff(p[2]) > 65 || p[1].abs_diff(p[2]) > 60 {
+        return None;
+    }
+    Some(8 - hits)
+}
+
+fn resource_score(
+    pixels: &[u8],
+    stride: usize,
+    cx: usize,
+    cy: usize,
+    width: usize,
+    template: &Template,
+) -> Option<(u32, IconMatch)> {
+    let height = (width * template.height + template.width / 2) / template.width;
+    let left = cx.checked_sub(width / 2)?;
+    let top = cy.checked_sub(height / 2)?;
+    if left.checked_add(width)? > stride || top.checked_add(height)? > pixels.len() / 4 / stride {
+        return None;
+    }
+    let mut error = 0u32;
+    let mut count = 0;
+    // Ignore the cropped corners and give the arrow more weight than the shared rim.
+    for sy in 1..16 {
+        for sx in 1..16 {
+            let dx = sx as i32 - 8;
+            let dy = sy as i32 - 8;
+            if dx * dx + dy * dy > 49 {
+                continue;
+            }
+            let tx = sx * template.width / 16;
+            let ty = sy * template.height / 16;
+            let source = (ty * template.width + tx) * 4;
+            let dest = ((top + sy * height / 16) * stride + left + sx * width / 16) * 4;
+            let weight = if dx.abs() <= 4 && dy.abs() <= 4 { 3 } else { 1 };
+            for channel in 0..3 {
+                error +=
+                    u32::from(pixels[dest + channel].abs_diff(template.pixels[source + channel]))
+                        * weight;
+            }
+            count += 3 * weight;
+        }
+    }
+    Some((
+        error / count,
+        IconMatch {
+            kind: template.kind,
+            x: left,
+            y: top,
+            width,
+            height,
+        },
+    ))
+}
+
+/// Recheck a tracked resource button in a cropped BGRA frame.
+/// `previous` is expressed in the crop's coordinates. The button may have
+/// switched between expanded and closed since the previous frame.
+pub fn classify_resource_at(
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+    previous: IconMatch,
+) -> Option<IconMatch> {
+    if width == 0
+        || width.checked_mul(height)?.checked_mul(4)? != pixels.len()
+        || previous.width == 0
+        || previous.height == 0
+        || previous.x.checked_add(previous.width)? > width
+        || previous.y.checked_add(previous.height)? > height
+    {
+        return None;
+    }
+    let previous_template = match previous.kind {
+        IconKind::Tool => return None,
+        IconKind::CollectResourcesExpanded => &TEMPLATES[1],
+        IconKind::CollectResourcesClosed => &TEMPLATES[2],
+    };
+    let cx = previous.x + previous.width / 2;
+    let cy = previous.y + previous.height / 2;
+    let target_width = |template: &Template| {
+        previous
+            .width
+            .checked_mul(template.width)?
+            .checked_add(previous_template.width / 2)
+            .map(|n| n / previous_template.width)
+    };
+    let classify = |radius: usize| {
+        let mut scores: [Option<(u32, IconMatch)>; 2] = [None, None];
+        for (i, template) in TEMPLATES[1..].iter().enumerate() {
+            let nominal = target_width(template)?;
+            for size in nominal.saturating_sub(radius).max(1)..=nominal.saturating_add(radius) {
+                for y in cy.saturating_sub(radius.min(2))..=cy.saturating_add(radius.min(2)) {
+                    for x in cx.saturating_sub(radius.min(2))..=cx.saturating_add(radius.min(2)) {
+                        if let Some((score, mark)) =
+                            resource_score(pixels, width, x, y, size, template)
+                            && scores[i].is_none_or(|(best, _)| score < best)
+                        {
+                            scores[i] = Some((score, mark));
+                        }
+                    }
+                }
+            }
+        }
+        let [(a, ma), (b, mb)] = [scores[0]?, scores[1]?];
+        let (score, other, mark) = if a <= b { (a, b, ma) } else { (b, a, mb) };
+        (score <= 32 && other.saturating_sub(score) >= 2).then_some(mark)
+    };
+    // Most frames retain the same button center and scale. Search nearby only
+    // when the direct comparison is inconclusive.
+    classify(0).or_else(|| classify(2))
+}
+
+fn find_resources(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    let mut candidates = Vec::new();
+    for size in RESOURCE_WIDTHS {
+        let h = resource_height(size);
+        if size > width || h > height {
+            continue;
+        }
+        for top in (0..=height - h).step_by(4) {
+            for left in (0..=width - size).step_by(4) {
+                if rim_score(pixels, width, left, top, size).is_some() {
+                    let cx = left + size / 2;
+                    let cy = top + h / 2;
+                    let score = TEMPLATES[1..]
+                        .iter()
+                        .filter_map(|t| {
+                            resource_score(pixels, width, cx, cy, size, t).map(|(score, _)| score)
+                        })
+                        .min();
+                    if let Some(score) = score {
+                        candidates.push(ResourceCandidate {
+                            cx,
+                            cy,
+                            width: size,
+                            score,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    candidates.sort_unstable_by_key(|c| c.score);
+    let mut seeds: Vec<ResourceCandidate> = Vec::new();
+    for candidate in candidates {
+        if !seeds.iter().any(|s| {
+            s.cx.abs_diff(candidate.cx) < s.width.min(candidate.width) / 3
+                && s.cy.abs_diff(candidate.cy) < s.width.min(candidate.width) / 3
+        }) {
+            seeds.push(candidate);
+        }
+        if seeds.len() >= 128 {
+            break;
+        }
+    }
+    let mut matches = Vec::new();
+    for seed in seeds {
+        let mut best: Option<(u32, IconMatch, u32)> = None;
+        for size in
+            (seed.width.saturating_sub(seed.width / 8)..=seed.width + seed.width / 8).step_by(3)
+        {
+            for cy in seed.cy.saturating_sub(3)..=seed.cy + 3 {
+                for cx in seed.cx.saturating_sub(3)..=seed.cx + 3 {
+                    let a = resource_score(pixels, width, cx, cy, size, &TEMPLATES[1]);
+                    let b = resource_score(pixels, width, cx, cy, size, &TEMPLATES[2]);
+                    if let (Some((sa, ma)), Some((sb, mb))) = (a, b) {
+                        let (score, mark, other) =
+                            if sa <= sb { (sa, ma, sb) } else { (sb, mb, sa) };
+                        if best.is_none_or(|(old, _, _)| score < old) {
+                            best = Some((score, mark, other));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some((_, mark, _)) = best {
+            let cx = mark.x + mark.width / 2;
+            let cy = mark.y + mark.height / 2;
+            for size in mark.width.saturating_sub(3)..=mark.width + 3 {
+                for y in cy.saturating_sub(2)..=cy + 2 {
+                    for x in cx.saturating_sub(2)..=cx + 2 {
+                        let a = resource_score(pixels, width, x, y, size, &TEMPLATES[1]);
+                        let b = resource_score(pixels, width, x, y, size, &TEMPLATES[2]);
+                        if let (Some((sa, ma)), Some((sb, mb))) = (a, b) {
+                            let (score, mark, other) =
+                                if sa <= sb { (sa, ma, sb) } else { (sb, mb, sa) };
+                            if best.is_none_or(|(old, _, _)| score < old) {
+                                best = Some((score, mark, other));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some((score, mark, other)) = best
+            && score <= 32
+            && other.saturating_sub(score) >= 2
+            && !matches.iter().any(|&m| overlaps(m, mark))
+        {
+            matches.push(mark);
+        }
+    }
+    matches
+}
+
+fn valid_frame(pixels: &[u8], width: usize, height: usize) -> bool {
+    width > 0
+        && height > 0
+        && width
+            .checked_mul(height)
+            .and_then(|size| size.checked_mul(4))
+            == Some(pixels.len())
+}
+
+/// Find tool icons in a top-down, tightly packed BGRA frame.
+pub fn find_tool_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    if !valid_frame(pixels, width, height) {
+        return Vec::new();
+    }
+    find_tool(pixels, width, height)
+}
+
+/// Find resource icons in a top-down, tightly packed BGRA frame.
+/// Coordinates are relative to the supplied frame, including when it is a crop.
+pub fn find_resource_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    if !valid_frame(pixels, width, height) {
+        return Vec::new();
+    }
+    let mut matches = find_resources(pixels, width, height);
+    matches.truncate(32);
+    matches
+}
+
+/// Find the supplied icons in a top-down, tightly packed BGRA image.
+pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    let mut matches = find_tool_icons(pixels, width, height);
+    for mark in find_resource_icons(pixels, width, height) {
+        if matches.len() >= 32 {
+            break;
+        }
+        if !matches.iter().any(|&m| overlaps(m, mark)) {
+            matches.push(mark);
+        }
+    }
+    matches
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn resource_crop(
+        template: &Template,
+        size: usize,
+        cx: usize,
+        cy: usize,
+    ) -> (Vec<u8>, IconMatch) {
+        let (width, height) = (220, 200);
+        let h = (size * template.height + template.width / 2) / template.width;
+        let left = cx - size / 2;
+        let top = cy - h / 2;
+        let mut image = vec![32; width * height * 4];
+        for y in 0..h {
+            for x in 0..size {
+                let source =
+                    ((y * template.height / h) * template.width + x * template.width / size) * 4;
+                let dest = ((top + y) * width + left + x) * 4;
+                image[dest..dest + 4].copy_from_slice(&template.pixels[source..source + 4]);
+            }
+        }
+        (
+            image,
+            IconMatch {
+                kind: template.kind,
+                x: left,
+                y: top,
+                width: size,
+                height: h,
+            },
+        )
+    }
+
+    #[test]
+    fn reclassifies_resource_buttons_in_both_directions_at_multiple_scales() {
+        for (old, new) in [
+            (&TEMPLATES[1], &TEMPLATES[2]),
+            (&TEMPLATES[2], &TEMPLATES[1]),
+        ] {
+            for old_width in [43, 61, 96] {
+                let (_, previous) = resource_crop(old, old_width, 100, 90);
+                let new_width = (old_width * new.width + old.width / 2) / old.width;
+                let (image, expected) = resource_crop(new, new_width, 101, 89);
+                let found = classify_resource_at(&image, 220, 200, previous).unwrap();
+                assert_eq!(found.kind, expected.kind);
+                assert!(
+                    found.x.abs_diff(expected.x) <= 2
+                        && found.y.abs_diff(expected.y) <= 2
+                        && found.width.abs_diff(expected.width) <= 2,
+                    "{found:?} vs {expected:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_missing_invalid_and_non_resource_crops() {
+        let (_, previous) = resource_crop(&TEMPLATES[1], 61, 100, 90);
+        assert!(classify_resource_at(&vec![32; 220 * 200 * 4], 220, 200, previous).is_none());
+        assert!(classify_resource_at(&[0; 4], 220, 200, previous).is_none());
+        assert!(classify_resource_at(&[], usize::MAX, 2, previous).is_none());
+        let (image, mut tool) = resource_crop(&TEMPLATES[1], 61, 100, 90);
+        tool.kind = IconKind::Tool;
+        assert!(classify_resource_at(&image, 220, 200, tool).is_none());
+        tool.kind = IconKind::CollectResourcesExpanded;
+        tool.x = usize::MAX;
+        assert!(classify_resource_at(&image, 220, 200, tool).is_none());
+    }
 
     fn scene(positions: &[(usize, usize, usize)]) -> Vec<u8> {
         let mut image = vec![24; 420 * 260 * 4];
@@ -246,6 +603,59 @@ mod tests {
         assert!(find_icons(&vec![24; 420 * 260 * 4], 420, 260).is_empty());
         assert!(find_icons(&[0; 4], usize::MAX, 2).is_empty());
         assert!(find_icons(&[0; 4], 123, 152).is_empty());
+        for (pixels, width, height) in [
+            (&[0; 4][..], 123, 152),
+            (&[][..], usize::MAX, 2),
+            (&[][..], 0, 4),
+        ] {
+            assert!(find_tool_icons(pixels, width, height).is_empty());
+            assert!(find_resource_icons(pixels, width, height).is_empty());
+        }
+    }
+
+    #[test]
+    fn scans_tool_and_resource_frames_independently_with_crop_relative_coordinates() {
+        let mut image = scene(&[(13, 19, 123)]);
+        for (template, left, top) in [(&TEMPLATES[1], 225, 52), (&TEMPLATES[2], 325, 110)] {
+            for y in 0..template.height {
+                let source = y * template.width * 4;
+                let dest = ((top + y) * 420 + left) * 4;
+                image[dest..dest + template.width * 4]
+                    .copy_from_slice(&template.pixels[source..source + template.width * 4]);
+            }
+        }
+        let tools = find_tool_icons(&image, 420, 260);
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].kind, IconKind::Tool);
+        assert_eq!((tools[0].x, tools[0].y), (13, 19));
+
+        let mut crop = Vec::new();
+        for y in 40..250 {
+            let start = (y * 420 + 200) * 4;
+            crop.extend_from_slice(&image[start..start + 210 * 4]);
+        }
+        let resources = find_resource_icons(&crop, 210, 210);
+        assert_eq!(resources.len(), 2, "{resources:?}");
+        assert!(resources.contains(&IconMatch {
+            kind: IconKind::CollectResourcesExpanded,
+            x: 25,
+            y: 12,
+            width: 61,
+            height: 55,
+        }));
+        assert!(resources.contains(&IconMatch {
+            kind: IconKind::CollectResourcesClosed,
+            x: 125,
+            y: 70,
+            width: 64,
+            height: 56,
+        }));
+        let mut tool_crop = Vec::new();
+        for y in 0..190 {
+            let start = y * 420 * 4;
+            tool_crop.extend_from_slice(&image[start..start + 160 * 4]);
+        }
+        assert!(find_resource_icons(&tool_crop, 160, 190).is_empty());
     }
 
     #[test]
@@ -319,5 +729,61 @@ mod tests {
         assert_eq!(IconKind::Tool.label(), "tool-icon.png");
         assert_eq!(IconKind::CollectResourcesExpanded.label(), "收資源(展開)");
         assert_eq!(IconKind::CollectResourcesClosed.label(), "收資源(關閉)");
+    }
+
+    #[test]
+    fn identifies_both_resource_arrows_at_intermediate_sizes() {
+        let (width, height) = (600, 180);
+        let mut image = vec![32; width * height * 4];
+        let mut expected = Vec::new();
+        for (template, size, left, top) in [
+            (&TEMPLATES[1], 52, 13, 17),
+            (&TEMPLATES[2], 68, 120, 30),
+            (&TEMPLATES[1], 87, 250, 41),
+            (&TEMPLATES[2], 96, 420, 50),
+        ] {
+            let h = (size * template.height + template.width / 2) / template.width;
+            for y in 0..h {
+                for x in 0..size {
+                    let src = ((y * template.height / h) * template.width
+                        + x * template.width / size)
+                        * 4;
+                    let dest = ((top + y) * width + left + x) * 4;
+                    image[dest..dest + 4].copy_from_slice(&template.pixels[src..src + 4]);
+                }
+            }
+            expected.push((template.kind, left, top, size));
+        }
+        let matches = find_icons(&image, width, height);
+        assert_eq!(matches.len(), expected.len(), "{matches:?}");
+        for (kind, x, y, size) in expected {
+            assert!(
+                matches.iter().any(|m| m.kind == kind
+                    && m.x.abs_diff(x) <= 3
+                    && m.y.abs_diff(y) <= 3
+                    && m.width.abs_diff(size) <= 6),
+                "{matches:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_a_gold_button_without_a_resource_arrow() {
+        let template = &TEMPLATES[1];
+        let (width, height) = (220, 160);
+        let mut image = vec![32; width * height * 4];
+        for y in 0..template.height {
+            for x in 0..template.width {
+                let src = (y * template.width + x) * 4;
+                let dest = ((30 + y) * width + 40 + x) * 4;
+                let color = if (15..46).contains(&x) && (13..42).contains(&y) {
+                    [20, 215, 255, 255]
+                } else {
+                    template.pixels[src..src + 4].try_into().unwrap()
+                };
+                image[dest..dest + 4].copy_from_slice(&color);
+            }
+        }
+        assert!(find_icons(&image, width, height).is_empty());
     }
 }

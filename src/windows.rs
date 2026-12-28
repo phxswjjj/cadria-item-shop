@@ -1,5 +1,7 @@
 use cadria_item_shop::RuntimeState;
-use cadria_item_shop::recognition::{IconMatch, find_icons};
+use cadria_item_shop::recognition::{
+    IconMatch, classify_resource_at, find_resource_icons, find_tool_icons,
+};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io;
@@ -238,7 +240,9 @@ const LABEL_PADDING: i32 = 4;
 const OVERLAY_COLOR: u32 = 0x00ff_dc00;
 const WM_PAINT: u32 = 0x000f;
 const DEFAULT_GUI_FONT: i32 = 17;
-const SCAN_INTERVAL: Duration = Duration::from_millis(500);
+const TOOL_SCAN_INTERVAL: Duration = Duration::from_millis(500);
+const RESOURCE_SCAN_INTERVAL: Duration = Duration::from_millis(100);
+const TRACK_RETENTION: Duration = Duration::from_secs(2);
 
 static STOP: AtomicBool = AtomicBool::new(false);
 static CAPS_ON: AtomicBool = AtomicBool::new(false);
@@ -698,6 +702,120 @@ fn capture(bounds: Rect) -> Option<(Vec<u8>, usize, usize)> {
     }
 }
 
+struct ResourceTrack {
+    mark: IconMatch,
+    fingerprint: Option<u64>,
+    visible: bool,
+    last_seen: Instant,
+}
+
+fn resource_search_bounds(bounds: Rect) -> Option<(Rect, usize)> {
+    let width = bounds.right.checked_sub(bounds.left)?;
+    let height = bounds.bottom.checked_sub(bounds.top)?;
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let search_width = (i64::from(width) * 35 / 100).max(256).min(i64::from(width)) as i32;
+    let search_height = (i64::from(height) * 35 / 100)
+        .max(256)
+        .min(i64::from(height)) as i32;
+    Some((
+        Rect {
+            left: bounds.right - search_width,
+            top: bounds.top,
+            right: bounds.right,
+            bottom: bounds.top + search_height,
+        },
+        (width - search_width) as usize,
+    ))
+}
+
+enum ScanResult {
+    Tools(u64, Vec<IconMatch>),
+    Resources(u64, Vec<IconMatch>),
+}
+
+fn same_resource_position(a: IconMatch, b: IconMatch) -> bool {
+    let radius = a.width.min(b.width) / 2;
+    (a.x + a.width / 2).abs_diff(b.x + b.width / 2) < radius
+        && (a.y + a.height / 2).abs_diff(b.y + b.height / 2) < radius
+}
+
+fn arrow_fingerprint(pixels: &[u8], stride: usize, mark: IconMatch) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for row in 0..9 {
+        for column in 0..9 {
+            let x = mark.x + (column + 4) * mark.width / 16;
+            let y = mark.y + (row + 4) * mark.height / 16;
+            let index = (y * stride + x) * 4;
+            for &channel in &pixels[index..index + 3] {
+                hash = (hash ^ u64::from(channel)).wrapping_mul(0x100_0000_01b3);
+            }
+        }
+    }
+    hash
+}
+
+impl ResourceTrack {
+    fn new(mark: IconMatch, now: Instant) -> Self {
+        Self {
+            mark,
+            fingerprint: None,
+            visible: true,
+            last_seen: now,
+        }
+    }
+
+    fn refresh(&mut self, bounds: Rect, now: Instant) {
+        let window_width = (bounds.right - bounds.left) as usize;
+        let window_height = (bounds.bottom - bounds.top) as usize;
+        let padding = (self.mark.width / 5).max(8);
+        let left = self.mark.x.saturating_sub(padding);
+        let top = self.mark.y.saturating_sub(padding);
+        let right = (self.mark.x + self.mark.width + padding).min(window_width);
+        let bottom = (self.mark.y + self.mark.height + padding).min(window_height);
+        let patch = Rect {
+            left: bounds.left + left as i32,
+            top: bounds.top + top as i32,
+            right: bounds.left + right as i32,
+            bottom: bounds.top + bottom as i32,
+        };
+        let Some((pixels, width, height)) = capture(patch) else {
+            self.visible = false;
+            self.fingerprint = None;
+            return;
+        };
+        let local = IconMatch {
+            x: self.mark.x - left,
+            y: self.mark.y - top,
+            ..self.mark
+        };
+        let fingerprint = arrow_fingerprint(&pixels, width, local);
+        if self.fingerprint == Some(fingerprint) {
+            if self.visible {
+                self.last_seen = now;
+            }
+            return;
+        }
+        match classify_resource_at(&pixels, width, height, local) {
+            Some(found) => {
+                self.fingerprint = Some(arrow_fingerprint(&pixels, width, found));
+                self.mark = IconMatch {
+                    x: found.x + left,
+                    y: found.y + top,
+                    ..found
+                };
+                self.visible = true;
+                self.last_seen = now;
+            }
+            None => {
+                self.fingerprint = Some(fingerprint);
+                self.visible = false;
+            }
+        }
+    }
+}
+
 pub fn run(title: &str) -> io::Result<()> {
     unsafe { SetProcessDpiAwarenessContext(-4isize as Handle) };
     CAPS_ON.store(
@@ -718,21 +836,45 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut overlay = Overlay::new()?;
     let title = title.to_lowercase();
     let mut state = RuntimeState::Running;
-    let (frames, receive_frames) = mpsc::sync_channel::<(u64, Vec<u8>, usize, usize)>(1);
-    let (results, receive_results) = mpsc::channel::<(u64, Vec<IconMatch>)>();
+    let (tool_frames, receive_tool_frames) = mpsc::sync_channel::<(u64, Vec<u8>, usize, usize)>(1);
+    let (resource_frames, receive_resource_frames) =
+        mpsc::sync_channel::<(u64, usize, Vec<u8>, usize, usize)>(1);
+    let (results, receive_results) = mpsc::channel::<ScanResult>();
+    let tool_results = results.clone();
     thread::spawn(move || {
-        while let Ok((generation, pixels, width, height)) = receive_frames.recv() {
-            let marks = find_icons(&pixels, width, height);
-            if results.send((generation, marks)).is_err() {
+        while let Ok((generation, pixels, width, height)) = receive_tool_frames.recv() {
+            let marks = find_tool_icons(&pixels, width, height);
+            if tool_results
+                .send(ScanResult::Tools(generation, marks))
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    thread::spawn(move || {
+        while let Ok((generation, offset_x, pixels, width, height)) = receive_resource_frames.recv()
+        {
+            let mut marks = find_resource_icons(&pixels, width, height);
+            for mark in &mut marks {
+                mark.x += offset_x;
+            }
+            if results
+                .send(ScanResult::Resources(generation, marks))
+                .is_err()
+            {
                 break;
             }
         }
     });
     let mut previous_bounds = None;
     let mut generation = 0u64;
-    let mut marks = Vec::new();
-    let mut pending = false;
-    let mut last_scan = Instant::now() - SCAN_INTERVAL;
+    let mut tool_marks = Vec::new();
+    let mut resource_tracks: Vec<ResourceTrack> = Vec::new();
+    let mut tool_pending = false;
+    let mut resource_pending = false;
+    let mut last_tool_scan = Instant::now() - TOOL_SCAN_INTERVAL;
+    let mut last_resource_scan = Instant::now() - RESOURCE_SCAN_INTERVAL;
     loop {
         unsafe {
             let mut message: Message = zeroed();
@@ -759,25 +901,71 @@ pub fn run(title: &str) -> io::Result<()> {
         };
         if bounds != previous_bounds {
             generation = generation.wrapping_add(1);
-            marks.clear();
+            tool_marks.clear();
+            resource_tracks.clear();
             previous_bounds = bounds;
-            last_scan = Instant::now() - SCAN_INTERVAL;
+            last_tool_scan = Instant::now() - TOOL_SCAN_INTERVAL;
+            last_resource_scan = Instant::now() - RESOURCE_SCAN_INTERVAL;
         }
-        while let Ok((result_generation, found)) = receive_results.try_recv() {
-            pending = false;
-            if result_generation == generation {
-                marks = found;
+        while let Ok(result) = receive_results.try_recv() {
+            match result {
+                ScanResult::Tools(result_generation, found) => {
+                    tool_pending = false;
+                    if result_generation == generation {
+                        tool_marks = found;
+                    }
+                }
+                ScanResult::Resources(result_generation, found) => {
+                    resource_pending = false;
+                    if result_generation != generation {
+                        continue;
+                    }
+                    for mark in found {
+                        if !resource_tracks
+                            .iter()
+                            .any(|track| same_resource_position(track.mark, mark))
+                            && resource_tracks.len() < 32
+                        {
+                            resource_tracks.push(ResourceTrack::new(mark, Instant::now()));
+                        }
+                    }
+                }
             }
         }
         match bounds {
             Some(bounds) => {
-                overlay.show(bounds, &marks)?;
-                if !pending && last_scan.elapsed() >= SCAN_INTERVAL {
-                    last_scan = Instant::now();
+                let now = Instant::now();
+                for track in &mut resource_tracks {
+                    track.refresh(bounds, now);
+                }
+                resource_tracks
+                    .retain(|track| now.duration_since(track.last_seen) < TRACK_RETENTION);
+                let mut visible_marks = tool_marks.clone();
+                visible_marks.extend(
+                    resource_tracks
+                        .iter()
+                        .filter(|track| track.visible)
+                        .map(|track| track.mark),
+                );
+                overlay.show(bounds, &visible_marks)?;
+                if !tool_pending && last_tool_scan.elapsed() >= TOOL_SCAN_INTERVAL {
+                    last_tool_scan = Instant::now();
                     if let Some((pixels, width, height)) = capture(bounds) {
-                        pending = frames.try_send((generation, pixels, width, height)).is_ok();
+                        tool_pending = tool_frames
+                            .try_send((generation, pixels, width, height))
+                            .is_ok();
                     } else {
-                        marks.clear();
+                        tool_marks.clear();
+                    }
+                }
+                if !resource_pending && last_resource_scan.elapsed() >= RESOURCE_SCAN_INTERVAL {
+                    last_resource_scan = Instant::now();
+                    if let Some((region, offset_x)) = resource_search_bounds(bounds)
+                        && let Some((pixels, width, height)) = capture(region)
+                    {
+                        resource_pending = resource_frames
+                            .try_send((generation, offset_x, pixels, width, height))
+                            .is_ok();
                     }
                 }
             }
@@ -790,7 +978,10 @@ pub fn run(title: &str) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BORDER, IconMatch, Size, label_rect};
+    use super::{
+        BORDER, IconMatch, Rect, Size, arrow_fingerprint, label_rect, resource_search_bounds,
+        same_resource_position,
+    };
     use cadria_item_shop::recognition::IconKind;
 
     #[test]
@@ -838,5 +1029,65 @@ mod tests {
         assert_eq!(rect.left, 13);
         assert_eq!(rect.top, 95);
         assert_eq!(rect.bottom, 119);
+    }
+
+    #[test]
+    fn resource_switch_changes_the_arrow_fingerprint() {
+        let expanded = include_bytes!("../assets/resource-expanded.bgra");
+        let closed = include_bytes!("../assets/resource-closed.bgra");
+        let a = IconMatch {
+            kind: IconKind::CollectResourcesExpanded,
+            x: 0,
+            y: 0,
+            width: 61,
+            height: 55,
+        };
+        let b = IconMatch {
+            kind: IconKind::CollectResourcesClosed,
+            width: 64,
+            height: 56,
+            ..a
+        };
+        assert_ne!(
+            arrow_fingerprint(expanded, 61, a),
+            arrow_fingerprint(closed, 64, b)
+        );
+        assert!(same_resource_position(a, b));
+        assert!(!same_resource_position(a, IconMatch { x: 100, ..b }));
+    }
+
+    #[test]
+    fn resource_search_is_in_the_upper_right_of_the_game_window() {
+        let bounds = Rect {
+            left: -1920,
+            top: 100,
+            right: 0,
+            bottom: 1180,
+        };
+        let (region, offset_x) = resource_search_bounds(bounds).unwrap();
+        assert!(
+            region
+                == Rect {
+                    left: -672,
+                    top: 100,
+                    right: 0,
+                    bottom: 478
+                }
+        );
+        assert_eq!(offset_x, 1248);
+    }
+
+    #[test]
+    fn resource_search_handles_small_and_invalid_windows() {
+        let small = Rect {
+            left: 20,
+            top: 30,
+            right: 120,
+            bottom: 110,
+        };
+        let (region, offset_x) = resource_search_bounds(small).unwrap();
+        assert!(region == small);
+        assert_eq!(offset_x, 0);
+        assert!(resource_search_bounds(Rect { right: 10, ..small }).is_none());
     }
 }
