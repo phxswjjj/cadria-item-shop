@@ -1,4 +1,5 @@
 use cadria_item_shop::RuntimeState;
+use cadria_item_shop::bot::{Bot, BotAction};
 use cadria_item_shop::recognition::{
     IconKind, IconMatch, classify_resource_at, completion_belongs_to_work_bar, find_back_icons,
     find_collect_resource_icons, find_completed_general_work_bar_icons,
@@ -6,6 +7,7 @@ use cadria_item_shop::recognition::{
     find_faction_icons, find_go_town_icons, find_manufacture_icons, find_resource_icons,
     find_robot_work_bar_icons, find_shop_orders_icons, verify_work_bar_at,
 };
+use cadria_item_shop::state::StateMachine;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io;
@@ -149,6 +151,9 @@ unsafe extern "system" {
     fn GetWindowRect(window: Handle, rect: *mut Rect) -> i32;
     fn GetKeyState(key: i32) -> i16;
     fn GetAsyncKeyState(key: i32) -> i16;
+    fn SetCursorPos(x: i32, y: i32) -> i32;
+    fn mouse_event(flags: u32, dx: u32, dy: u32, data: u32, extra: usize);
+    fn keybd_event(key: u8, scan: u8, flags: u32, extra: usize);
     fn SetWindowsHookExW(kind: i32, proc: Option<HookProc>, module: Handle, thread: u32) -> Handle;
     fn UnhookWindowsHookEx(hook: Handle) -> i32;
     fn CallNextHookEx(hook: Handle, code: i32, wparam: usize, lparam: isize) -> isize;
@@ -230,6 +235,9 @@ const WM_KEYUP: usize = 0x0101;
 const WM_SYSKEYDOWN: usize = 0x0104;
 const WM_SYSKEYUP: usize = 0x0105;
 const WM_QUIT: u32 = 0x0012;
+const MOUSEEVENTF_LEFTDOWN: u32 = 0x0002;
+const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
+const KEYEVENTF_KEYUP: u32 = 0x0002;
 const WS_EX_TOPMOST: u32 = 0x0000_0008;
 const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
@@ -389,6 +397,25 @@ fn measure_label(window: Handle, label: &str) -> Size {
             height: size.height + LABEL_PADDING * 2,
         }
     }
+}
+
+fn execute_bot_action(action: BotAction, bounds: Rect) -> io::Result<()> {
+    match action {
+        BotAction::MouseClick { x, y } => unsafe {
+            let screen_x = bounds.left.saturating_add(x as i32);
+            let screen_y = bounds.top.saturating_add(y as i32);
+            if SetCursorPos(screen_x, screen_y) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+            mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+        },
+        BotAction::KeyPress { virtual_key } => unsafe {
+            keybd_event(virtual_key as u8, 0, 0, 0);
+            keybd_event(virtual_key as u8, 0, KEYEVENTF_KEYUP, 0);
+        },
+    }
+    Ok(())
 }
 
 fn label_rect(mark: IconMatch, width: i32, height: i32, size: &Size) -> Rect {
@@ -989,6 +1016,8 @@ pub fn run(title: &str) -> io::Result<()> {
     }
     let _hook = KeyboardHook(hook);
     let mut overlay = Overlay::new()?;
+    let mut state_machine = StateMachine::default();
+    let mut bot = Bot::default();
     let title = title.to_lowercase();
     let mut state = RuntimeState::Running;
     let (general_frames, receive_general_frames) =
@@ -1189,6 +1218,7 @@ pub fn run(title: &str) -> io::Result<()> {
         };
         if bounds != previous_bounds {
             generation = generation.wrapping_add(1);
+            state_machine.update(Vec::new());
             general_marks.clear();
             completed_marks.clear();
             robot_marks.clear();
@@ -1320,7 +1350,11 @@ pub fn run(title: &str) -> io::Result<()> {
                         .filter(|track| track.visible)
                         .map(|track| track.mark),
                 );
-                overlay.show(bounds, &visible_marks)?;
+                state_machine.update(visible_marks);
+                if let Some(action) = bot.next_action(&state_machine) {
+                    execute_bot_action(action, bounds)?;
+                }
+                overlay.show(bounds, state_machine.marks())?;
                 if !general_pending && last_general_scan.elapsed() >= GENERAL_SCAN_INTERVAL {
                     last_general_scan = Instant::now();
                     if let Some((region, offset_y)) = general_search_bounds(bounds)
@@ -1443,7 +1477,10 @@ pub fn run(title: &str) -> io::Result<()> {
                     }
                 }
             }
-            None => overlay.hide(),
+            None => {
+                state_machine.update(Vec::new());
+                overlay.hide();
+            }
         }
         thread::sleep(Duration::from_millis(25));
     }

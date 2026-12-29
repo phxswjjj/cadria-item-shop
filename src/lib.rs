@@ -1,4 +1,6 @@
+pub mod bot;
 pub mod recognition;
+pub mod state;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeState {
