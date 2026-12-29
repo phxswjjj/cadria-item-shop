@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>狀態機與 Bot 規則 · Cadria Item Shop</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f5f8; --panel: #fff; --ink: #172536; --muted: #536477;
+      --line: #d8e0e8; --accent: #006b78; --soft: #e1f3f3; --code: #edf1f5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101820; --panel: #19242e; --ink: #ecf2f7; --muted: #adbdcc;
+        --line: #344653; --accent: #71d9dd; --soft: #213d44; --code: #24333f;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; }
+    main, nav, header > div { max-width: 960px; margin: auto; padding-inline: 24px; }
+    header { background: var(--panel); border-bottom: 1px solid var(--line); }
+    header > div { padding-block: 36px 26px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.9rem, 4vw, 3rem); letter-spacing: -.035em; line-height: 1.2; }
+    h2 { font-size: 1.55rem; margin-bottom: 14px; }
+    h3 { font-size: 1.1rem; }
+    .eyebrow { color: var(--accent); font-weight: 700; letter-spacing: .08em; font-size: .8rem; margin-bottom: 8px; }
+    .sub, .muted, footer { color: var(--muted); }
+    .sub { margin-top: 10px; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px 22px; padding-block: 12px; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    nav a { font-weight: 650; text-decoration: none; }
+    nav a:hover, nav a:focus-visible { text-decoration: underline; }
+    section { margin-block: 26px; scroll-margin-top: 12px; }
+    article, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; }
+    article p { margin-top: 6px; }
+    .tag { display: inline-block; border-radius: 99px; padding: 2px 9px; background: var(--soft); color: var(--accent); font-size: .8rem; font-weight: 700; margin: 4px 4px 0 0; }
+    code { background: var(--code); border-radius: 4px; padding: 1px 4px; font: .89em/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+    ol, ul { padding-left: 1.5em; margin-block: 8px 0; }
+    li + li { margin-top: 5px; }
+    .note { border-left: 4px solid var(--accent); background: var(--soft); border-radius: 6px; padding: 12px 16px; margin-top: 14px; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; text-align: left; min-width: 610px; }
+    th, td { border-bottom: 1px solid var(--line); padding: 10px 8px; vertical-align: top; }
+    th { color: var(--muted); font-size: .84rem; }
+    tr:last-child td { border-bottom: 0; }
+    footer { padding: 10px 0 34px; font-size: .88rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">CADRIA ITEM SHOP · 技術文件</p>
+      <h1>狀態機與 Bot 規則</h1>
+      <p class="sub">說明標示位置保存、遊戲情境判斷，以及目前自動滑鼠操作的觸發條件。</p>
+    </div>
+    <nav aria-label="文件導覽">
+      <a href="#flow">資料流程</a><a href="#scenarios">情境判斷</a>
+      <a href="#bot-rules">Bot 操作</a><a href="#timing">冷卻與時間</a>
+    </nav>
+  </header>
+  <main>
+    <section id="flow">
+      <h2>資料流程</h2>
+      <div class="grid">
+        <article>
+          <h3>標示辨識</h3>
+          <p>辨識器回傳標示種類及其在遊戲視窗內的位置、寬度與高度。</p>
+        </article>
+        <article>
+          <h3>狀態機</h3>
+          <p><code>StateMachine</code> 保存目前可見標示的位置。每次更新會以最新可見標示取代舊資料，視窗不可用或標示消失時清空相應狀態。</p>
+        </article>
+        <article>
+          <h3>Bot</h3>
+          <p><code>Bot</code> 讀取狀態機中的情境和標示，符合規則時產生滑鼠或鍵盤操作，再由 Windows 執行器送出輸入。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="scenarios">
+      <h2>情境判斷</h2>
+      <div class="table-wrap panel">
+        <table>
+          <thead><tr><th>情境</th><th>判斷條件</th><th>說明</th></tr></thead>
+          <tbody>
+            <tr><td><span class="tag">店舖</span></td><td>目前標示中有 <code>GO城鎮</code></td><td>對應 <code>Scenario::Shop</code></td></tr>
+            <tr><td><span class="tag">勢力</span></td><td>目前標示中有 <code>勢力</code></td><td>對應 <code>Scenario::Faction</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">情境會依各自標示獨立判斷。若兩種標示同時存在，狀態機會同時回報「店舖」與「勢力」。</p>
+    </section>
+
+    <section id="bot-rules">
+      <h2>Bot 操作規則</h2>
+      <div class="table-wrap panel">
+        <table>
+          <thead><tr><th>情境與標示</th><th>操作</th><th>冷卻時間</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>店舖 + <code>收資源(展開)</code></td>
+              <td>將游標移到標示中心並左鍵點擊。</td>
+              <td>60 秒</td>
+            </tr>
+            <tr>
+              <td>店舖 + <code>收資源(關閉)</code></td>
+              <td>從標示中心開始，純移動游標向下，移動距離為遊戲視窗高度的 80%。不按滑鼠鍵。</td>
+              <td>1 小時</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">向下移動耗時 2 秒。若展開與關閉標示同時存在，Bot 先檢查展開標示，且每次狀態更新最多產生一個操作。</p>
+    </section>
+
+    <section id="timing">
+      <h2>冷卻與時間</h2>
+      <article>
+        <ul>
+          <li>兩項操作各自計算冷卻時間，執行其中一項不會延後另一項。</li>
+          <li>冷卻從 Bot 產生操作時開始計算，標示短暫消失不會重設冷卻。</li>
+          <li>Bot 在遊戲視窗位於前景且程式處於執行狀態時檢查規則。</li>
+          <li>冷卻狀態只存在於程式執行期間，重新啟動後會重新計時。</li>
+        </ul>
+      </article>
+    </section>
+    <footer>相關程式位於 <code>src/state.rs</code>、<code>src/bot.rs</code> 與 <code>src/windows.rs</code>。</footer>
+  </main>
+</body>
+</html>

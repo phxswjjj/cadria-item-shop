@@ -4,6 +4,8 @@ Windows 常駐程式。遊戲視窗位於前景時，程式會在視窗外緣顯
 
 圖樣、搜尋範圍與辨識方式詳見 [圖示辨識指南](docs/recognition.html)。
 
+狀態機、情境判斷與 Bot 操作條件詳見 [狀態機與 Bot 規則](docs/state-and-bot.html)。
+
 ## 遊戲環境
 
 - 分辨率：1600X900
