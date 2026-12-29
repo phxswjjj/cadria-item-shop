@@ -1,9 +1,9 @@
 use cadria_item_shop::RuntimeState;
 use cadria_item_shop::recognition::{
-    IconMatch, classify_resource_at, completion_belongs_to_work_bar, find_collect_resource_icons,
-    find_completed_general_work_bar_icons, find_completed_general_work_bar_icons_at_width,
-    find_empty_general_work_bar_icons, find_resource_icons, find_robot_work_bar_icons,
-    verify_work_bar_at,
+    IconKind, IconMatch, classify_resource_at, completion_belongs_to_work_bar, find_back_icons,
+    find_collect_resource_icons, find_completed_general_work_bar_icons,
+    find_completed_general_work_bar_icons_at_width, find_empty_general_work_bar_icons,
+    find_faction_icons, find_resource_icons, find_robot_work_bar_icons, verify_work_bar_at,
 };
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -247,6 +247,8 @@ const GENERAL_SCAN_INTERVAL: Duration = Duration::from_millis(100);
 const COMPLETED_SCAN_INTERVAL: Duration = Duration::from_millis(100);
 const ROBOT_SCAN_INTERVAL: Duration = Duration::from_millis(500);
 const RESOURCE_SCAN_INTERVAL: Duration = Duration::from_millis(100);
+const BACK_SCAN_INTERVAL: Duration = Duration::from_millis(100);
+const FACTION_SCAN_INTERVAL: Duration = Duration::from_millis(100);
 const TRACK_RETENTION: Duration = Duration::from_secs(2);
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -750,6 +752,43 @@ fn general_search_bounds(bounds: Rect) -> Option<(Rect, usize)> {
     ))
 }
 
+fn back_search_bounds(bounds: Rect) -> Option<(Rect, usize)> {
+    let width = bounds.right.checked_sub(bounds.left)?;
+    let height = bounds.bottom.checked_sub(bounds.top)?;
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let search_width = (i64::from(width) * 25 / 100).max(256).min(i64::from(width)) as i32;
+    let search_height = (i64::from(height) * 30 / 100)
+        .max(256)
+        .min(i64::from(height)) as i32;
+    Some((
+        Rect {
+            right: bounds.left + search_width,
+            top: bounds.bottom - search_height,
+            ..bounds
+        },
+        (height - search_height) as usize,
+    ))
+}
+
+fn faction_search_bounds(bounds: Rect) -> Option<Rect> {
+    let width = bounds.right.checked_sub(bounds.left)?;
+    let height = bounds.bottom.checked_sub(bounds.top)?;
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let search_width = (i64::from(width) * 25 / 100).max(256).min(i64::from(width)) as i32;
+    let search_height = (i64::from(height) * 30 / 100)
+        .max(256)
+        .min(i64::from(height)) as i32;
+    Some(Rect {
+        right: bounds.left + search_width,
+        bottom: bounds.top + search_height,
+        ..bounds
+    })
+}
+
 fn work_bar_is_visible(bounds: Rect, mark: IconMatch) -> bool {
     let Some(window_width) = bounds
         .right
@@ -803,6 +842,8 @@ enum ScanResult {
     Robot(u64, Vec<IconMatch>),
     CollectActions(u64, Vec<IconMatch>),
     Resources(u64, Vec<IconMatch>),
+    Back(u64, Vec<IconMatch>),
+    Faction(u64, Vec<IconMatch>),
 }
 
 fn same_resource_position(a: IconMatch, b: IconMatch) -> bool {
@@ -914,7 +955,32 @@ pub fn run(title: &str) -> io::Result<()> {
         mpsc::sync_channel::<(u64, Vec<u8>, usize, usize)>(1);
     let (resource_frames, receive_resource_frames) =
         mpsc::sync_channel::<(u64, usize, Vec<u8>, usize, usize)>(1);
+    let (corner_frames, receive_corner_frames) =
+        mpsc::sync_channel::<(u64, IconKind, usize, Vec<u8>, usize, usize)>(2);
     let (results, receive_results) = mpsc::channel::<ScanResult>();
+    let corner_results = results.clone();
+    thread::spawn(move || {
+        while let Ok((generation, kind, offset_y, pixels, width, height)) =
+            receive_corner_frames.recv()
+        {
+            let mut marks = match kind {
+                IconKind::Back => find_back_icons(&pixels, width, height),
+                IconKind::Faction => find_faction_icons(&pixels, width, height),
+                _ => continue,
+            };
+            for mark in &mut marks {
+                mark.y += offset_y;
+            }
+            let result = if kind == IconKind::Back {
+                ScanResult::Back(generation, marks)
+            } else {
+                ScanResult::Faction(generation, marks)
+            };
+            if corner_results.send(result).is_err() {
+                break;
+            }
+        }
+    });
     let general_results = results.clone();
     thread::spawn(move || {
         while let Ok((generation, offset_y, pixels, width, height)) = receive_general_frames.recv()
@@ -1012,15 +1078,21 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut completed_marks = Vec::new();
     let mut robot_marks = Vec::new();
     let mut action_marks = Vec::new();
+    let mut back_marks = Vec::new();
+    let mut faction_marks = Vec::new();
     let mut resource_tracks: Vec<ResourceTrack> = Vec::new();
     let mut general_pending = false;
     let mut completed_pending = false;
     let mut robot_pending = false;
     let mut resource_pending = false;
+    let mut back_pending = false;
+    let mut faction_pending = false;
     let mut last_general_scan = Instant::now() - GENERAL_SCAN_INTERVAL;
     let mut last_completed_scan = Instant::now() - COMPLETED_SCAN_INTERVAL;
     let mut last_robot_scan = Instant::now() - ROBOT_SCAN_INTERVAL;
     let mut last_resource_scan = Instant::now() - RESOURCE_SCAN_INTERVAL;
+    let mut last_back_scan = Instant::now() - BACK_SCAN_INTERVAL;
+    let mut last_faction_scan = Instant::now() - FACTION_SCAN_INTERVAL;
     loop {
         unsafe {
             let mut message: Message = zeroed();
@@ -1051,12 +1123,16 @@ pub fn run(title: &str) -> io::Result<()> {
             completed_marks.clear();
             robot_marks.clear();
             action_marks.clear();
+            back_marks.clear();
+            faction_marks.clear();
             resource_tracks.clear();
             previous_bounds = bounds;
             last_general_scan = Instant::now() - GENERAL_SCAN_INTERVAL;
             last_completed_scan = Instant::now() - COMPLETED_SCAN_INTERVAL;
             last_robot_scan = Instant::now() - ROBOT_SCAN_INTERVAL;
             last_resource_scan = Instant::now() - RESOURCE_SCAN_INTERVAL;
+            last_back_scan = Instant::now() - BACK_SCAN_INTERVAL;
+            last_faction_scan = Instant::now() - FACTION_SCAN_INTERVAL;
         }
         while let Ok(result) = receive_results.try_recv() {
             match result {
@@ -1081,6 +1157,18 @@ pub fn run(title: &str) -> io::Result<()> {
                     robot_pending = false;
                     if result_generation == generation {
                         action_marks = found;
+                    }
+                }
+                ScanResult::Back(result_generation, found) => {
+                    back_pending = false;
+                    if result_generation == generation {
+                        back_marks = found;
+                    }
+                }
+                ScanResult::Faction(result_generation, found) => {
+                    faction_pending = false;
+                    if result_generation == generation {
+                        faction_marks = found;
                     }
                 }
                 ScanResult::Resources(result_generation, found) => {
@@ -1112,6 +1200,8 @@ pub fn run(title: &str) -> io::Result<()> {
                 completed_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 robot_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 action_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                back_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                faction_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 let mut visible_marks: Vec<_> = general_marks
                     .iter()
                     .copied()
@@ -1124,6 +1214,8 @@ pub fn run(title: &str) -> io::Result<()> {
                 visible_marks.extend_from_slice(&completed_marks);
                 visible_marks.extend_from_slice(&robot_marks);
                 visible_marks.extend_from_slice(&action_marks);
+                visible_marks.extend_from_slice(&back_marks);
+                visible_marks.extend_from_slice(&faction_marks);
                 visible_marks.extend(
                     resource_tracks
                         .iter()
@@ -1165,6 +1257,30 @@ pub fn run(title: &str) -> io::Result<()> {
                         robot_marks.clear();
                     }
                 }
+                if !back_pending && last_back_scan.elapsed() >= BACK_SCAN_INTERVAL {
+                    last_back_scan = Instant::now();
+                    if let Some((region, offset_y)) = back_search_bounds(bounds)
+                        && let Some((pixels, width, height)) = capture(region)
+                    {
+                        back_pending = corner_frames
+                            .try_send((generation, IconKind::Back, offset_y, pixels, width, height))
+                            .is_ok();
+                    } else {
+                        back_marks.clear();
+                    }
+                }
+                if !faction_pending && last_faction_scan.elapsed() >= FACTION_SCAN_INTERVAL {
+                    last_faction_scan = Instant::now();
+                    if let Some(region) = faction_search_bounds(bounds)
+                        && let Some((pixels, width, height)) = capture(region)
+                    {
+                        faction_pending = corner_frames
+                            .try_send((generation, IconKind::Faction, 0, pixels, width, height))
+                            .is_ok();
+                    } else {
+                        faction_marks.clear();
+                    }
+                }
                 if !resource_pending && last_resource_scan.elapsed() >= RESOURCE_SCAN_INTERVAL {
                     last_resource_scan = Instant::now();
                     if let Some((region, offset_x)) = resource_search_bounds(bounds)
@@ -1186,10 +1302,79 @@ pub fn run(title: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BORDER, IconMatch, Rect, Size, arrow_fingerprint, general_search_bounds, label_rect,
-        resource_search_bounds, same_resource_position,
+        BORDER, IconMatch, Rect, Size, arrow_fingerprint, back_search_bounds,
+        faction_search_bounds, general_search_bounds, label_rect, resource_search_bounds,
+        same_resource_position,
     };
     use cadria_item_shop::recognition::IconKind;
+
+    #[test]
+    fn faction_search_is_in_the_upper_left_of_the_game_window() {
+        let bounds = Rect {
+            left: -1920,
+            top: 100,
+            right: 0,
+            bottom: 1180,
+        };
+        assert!(
+            faction_search_bounds(bounds).unwrap()
+                == Rect {
+                    left: -1920,
+                    top: 100,
+                    right: -1440,
+                    bottom: 424,
+                }
+        );
+        let small = Rect {
+            left: 20,
+            top: 30,
+            right: 120,
+            bottom: 110,
+        };
+        assert!(faction_search_bounds(small).unwrap() == small);
+        assert!(
+            faction_search_bounds(Rect {
+                right: -1920,
+                ..bounds
+            })
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn back_search_is_in_the_lower_left_of_the_game_window() {
+        let bounds = Rect {
+            left: -1920,
+            top: 100,
+            right: 0,
+            bottom: 1180,
+        };
+        let (region, offset_y) = back_search_bounds(bounds).unwrap();
+        assert!(
+            region
+                == Rect {
+                    left: -1920,
+                    top: 856,
+                    right: -1440,
+                    bottom: 1180
+                }
+        );
+        assert_eq!(offset_y, 756);
+        let small = Rect {
+            left: 20,
+            top: 30,
+            right: 120,
+            bottom: 110,
+        };
+        assert!(back_search_bounds(small).unwrap().0 == small);
+        assert!(
+            back_search_bounds(Rect {
+                right: -1920,
+                ..bounds
+            })
+            .is_none()
+        );
+    }
 
     #[test]
     fn label_appears_above_icon_and_stays_inside_window() {

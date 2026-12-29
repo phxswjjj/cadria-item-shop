@@ -22,6 +22,20 @@ const COLLECT: Badge = Badge {
     pixels: include_bytes!("../../assets/collect-resource-action.bgra"),
     sizes: &[66, 78, 92, 102, 110, 122, 138, 150, 165, 182, 198],
 };
+const FACTION: Badge = Badge {
+    kind: IconKind::Faction,
+    width: 135,
+    height: 115,
+    pixels: include_bytes!("../../assets/faction.bgra"),
+    sizes: &[81, 95, 108, 121, 135, 150, 169, 189, 216, 243],
+};
+const BACK: Badge = Badge {
+    kind: IconKind::Back,
+    width: 108,
+    height: 106,
+    pixels: include_bytes!("../../assets/back.bgra"),
+    sizes: &[65, 78, 90, 99, 108, 120, 135, 151, 173, 194],
+};
 
 impl Badge {
     fn height(&self, width: usize) -> usize {
@@ -183,13 +197,24 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
             continue;
         }
         let coarse = probes(badge, size, h, 6, 4);
+        let fine = probes(badge, size, h, 16, 8);
         let pair = contrast_pair(&coarse);
         for y in (0..=height - h).step_by(3) {
             for x in (0..=width - size).step_by(3) {
                 if !may_match(pixels, width, x, y, &coarse, pair) {
                     continue;
                 }
-                let error = score(pixels, width, x, y, &coarse, 65);
+                if score(pixels, width, x, y, &coarse, 65) == u32::MAX {
+                    continue;
+                }
+                // Rank nearby pixel-aligned matches before suppressing overlaps.
+                // Coarse samples alone can favor a neighboring scale.
+                let mut error = u32::MAX;
+                for yy in y.saturating_sub(1)..=y.saturating_add(1).min(height - h) {
+                    for xx in x.saturating_sub(1)..=x.saturating_add(1).min(width - size) {
+                        error = error.min(score(pixels, width, xx, yy, &fine, 20));
+                    }
+                }
                 if error != u32::MAX {
                     seeds.push((error, x, y, size, h));
                 }
@@ -349,6 +374,8 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
     }
     let badge = match kind {
         IconKind::CollectResourceAction => &COLLECT,
+        IconKind::Faction => &FACTION,
+        IconKind::Back => &BACK,
         _ => return Vec::new(),
     };
     find_badge(pixels, width, height, badge)
@@ -372,6 +399,8 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
     let badge = match previous.kind {
         IconKind::GeneralWorkBarComplete => &COMPLETE,
         IconKind::CollectResourceAction => &COLLECT,
+        IconKind::Faction => &FACTION,
+        IconKind::Back => &BACK,
         _ => return false,
     };
     let fine = probes(badge, previous.width, previous.height, 16, 8);
@@ -401,6 +430,40 @@ pub(super) fn belongs_to(empty: IconMatch, complete: IconMatch) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_back_and_faction_in_game_screen_crops() {
+        for (frame, width, height, kind, center_x, center_y) in [
+            (
+                &include_bytes!("../../tests/fixtures/back-screen.bgra")[..],
+                220,
+                200,
+                IconKind::Back,
+                85,
+                110,
+            ),
+            (
+                &include_bytes!("../../tests/fixtures/faction-screen.bgra")[..],
+                195,
+                160,
+                IconKind::Faction,
+                100,
+                80,
+            ),
+        ] {
+            let found = find(frame, width, height, kind);
+            assert!(
+                found
+                    .iter()
+                    .any(|m| (m.x..m.x + m.width).contains(&center_x)
+                        && (m.y..m.y + m.height).contains(&center_y)),
+                "{kind:?}: {found:?}"
+            );
+            for mark in found {
+                assert!(verify(frame, width, height, mark), "{mark:?}");
+            }
+        }
+    }
 
     #[test]
     fn detects_completed_labels_in_game_screen() {
@@ -441,6 +504,8 @@ mod tests {
         for (badge, sizes) in [
             (&COMPLETE, [49, 72, 87, 103, 123]),
             (&COLLECT, [66, 96, 117, 150, 165]),
+            (&FACTION, [81, 108, 135, 169, 189]),
+            (&BACK, [65, 90, 108, 135, 173]),
         ] {
             for size in sizes {
                 let (width, height) = (300, 200);

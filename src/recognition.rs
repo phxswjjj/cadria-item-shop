@@ -10,6 +10,8 @@ pub enum IconKind {
     Tool,
     GeneralWorkBarComplete,
     CollectResourceAction,
+    Faction,
+    Back,
     RobotWorkBarEmpty,
     CollectResourcesExpanded,
     CollectResourcesClosed,
@@ -21,6 +23,8 @@ impl IconKind {
             Self::Tool => "一般作業欄(空)",
             Self::GeneralWorkBarComplete => "一般作業欄(完成)",
             Self::CollectResourceAction => "收取資源",
+            Self::Faction => "勢力",
+            Self::Back => "返回",
             Self::RobotWorkBarEmpty => "機器人作業欄(空)",
             Self::CollectResourcesExpanded => "收資源(展開)",
             Self::CollectResourcesClosed => "收資源(關閉)",
@@ -420,11 +424,24 @@ pub fn find_collect_resource_icons(pixels: &[u8], width: usize, height: usize) -
     badges::find(pixels, width, height, IconKind::CollectResourceAction)
 }
 
+/// Find the faction banner label on a supplied frame.
+pub fn find_faction_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    badges::find(pixels, width, height, IconKind::Faction)
+}
+
+/// Find the back button in a supplied frame or crop.
+pub fn find_back_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    badges::find(pixels, width, height, IconKind::Back)
+}
+
 /// Verify a tracked work bar in a small crop. Coordinates are crop-relative.
 pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: IconMatch) -> bool {
     if matches!(
         previous.kind,
-        IconKind::GeneralWorkBarComplete | IconKind::CollectResourceAction
+        IconKind::GeneralWorkBarComplete
+            | IconKind::CollectResourceAction
+            | IconKind::Faction
+            | IconKind::Back
     ) {
         return badges::verify(pixels, width, height, previous);
     }
@@ -632,7 +649,9 @@ pub fn classify_resource_at(
         IconKind::Tool
         | IconKind::RobotWorkBarEmpty
         | IconKind::GeneralWorkBarComplete
-        | IconKind::CollectResourceAction => {
+        | IconKind::CollectResourceAction
+        | IconKind::Faction
+        | IconKind::Back => {
             return None;
         }
         IconKind::CollectResourcesExpanded => &TEMPLATES[1],
@@ -797,7 +816,11 @@ pub fn find_resource_icons(pixels: &[u8], width: usize, height: usize) -> Vec<Ic
 /// Find the supplied icons in a top-down, tightly packed BGRA image.
 pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
     let mut matches = find_tool_icons(pixels, width, height);
-    for mark in find_collect_resource_icons(pixels, width, height) {
+    for mark in find_collect_resource_icons(pixels, width, height)
+        .into_iter()
+        .chain(find_faction_icons(pixels, width, height))
+        .chain(find_back_icons(pixels, width, height))
+    {
         if matches.len() >= 32 {
             break;
         }

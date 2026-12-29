@@ -106,7 +106,27 @@
             <text x="120" y="75" text-anchor="middle" font-size="15" fill="#123842" font-weight="700">整個視窗</text>
           </svg>
           <h3>機器人與收取資源</h3>
-          <p>機器人空欄位及收取資源圖樣搜尋整個遊戲視窗。</p>
+          <p>這些圖樣搜尋整個遊戲視窗。</p>
+        </article>
+        <article class="region">
+          <svg viewBox="0 0 240 140" role="img" aria-label="遊戲視窗左上方為勢力搜尋區域">
+            <rect x="1" y="1" width="238" height="138" rx="8" fill="#aebbc8" fill-opacity=".22" stroke="#8295a6"/>
+            <path d="M1 9 Q1 1 9 1 H60 V42 H1Z" fill="#1596a0" fill-opacity=".5"/>
+            <path d="M60 1 V42 H1" stroke="#007d88" stroke-dasharray="5 3" fill="none"/>
+            <text x="30" y="27" text-anchor="middle" font-size="13" fill="#123842" font-weight="700">左上</text>
+          </svg>
+          <h3>勢力</h3>
+          <p>視窗左上方，寬 25%、高 30%，每邊至少 256 像素，最大不超過視窗。</p>
+        </article>
+        <article class="region">
+          <svg viewBox="0 0 240 140" role="img" aria-label="遊戲視窗左下方為返回按鈕搜尋區域">
+            <rect x="1" y="1" width="238" height="138" rx="8" fill="#aebbc8" fill-opacity=".22" stroke="#8295a6"/>
+            <path d="M1 98 H60 V139 H9 Q1 139 1 131Z" fill="#1596a0" fill-opacity=".5"/>
+            <path d="M1 98 H60 V139" stroke="#007d88" stroke-dasharray="5 3" fill="none"/>
+            <text x="30" y="123" text-anchor="middle" font-size="13" fill="#123842" font-weight="700">左下</text>
+          </svg>
+          <h3>返回</h3>
+          <p>視窗左下方，寬 25%、高 30%，每邊至少 256 像素，最大不超過視窗。</p>
         </article>
       </div>
       <p class="note">示意圖以遊戲視窗邊界為基準。程式只在標題符合且位於前景的視窗啟用搜尋；Caps Lock 開啟時暫停，F12 結束。</p>
@@ -153,6 +173,22 @@
         </article>
         <article>
           <figure>
+            <div class="picture"><a href="../assets/faction.png"><img src="../assets/faction.png" alt="紫色勢力旗幟文字"></a></div>
+            <h3>勢力</h3>
+            <figcaption>135 × 115 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>左上方 25% 寬、30% 高，每邊至少 256 像素</dd><dt>特殊作法</dt><dd>比對紫色背景與金色文字，使用多尺寸取樣及位置調整。</dd></dl>
+        </article>
+        <article>
+          <figure>
+            <div class="picture"><a href="../assets/back.png"><img src="../assets/back.png" alt="金色返回門圖示"></a></div>
+            <h3>返回</h3>
+            <figcaption>108 × 106 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>左下方 25% 寬、30% 高，每邊至少 256 像素</dd><dt>特殊作法</dt><dd>比對門框與箭頭，使用多尺寸取樣及局部位置調整。圖示消失時複查並移除標記。</dd></dl>
+        </article>
+        <article>
+          <figure>
             <div class="picture"><a href="../assets/resource-expanded.png"><img class="small" src="../assets/resource-expanded.png" alt="收資源展開箭頭"></a></div>
             <h3>收資源(展開)</h3>
             <figcaption>61 × 55 像素</figcaption>
@@ -190,6 +226,7 @@
             <tr><td>一般作業欄(空)</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>一般作業欄(完成)</td><td>100 ms</td><td>事件迴圈複查；另外記住最近使用的寬度</td></tr>
             <tr><td>機器人作業欄(空)、收取資源</td><td>500 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>返回、勢力</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>收資源(展開／關閉)</td><td>100 ms</td><td>箭頭變化時重新分類；消失時隱藏，追蹤資料最多保留 2 秒</td></tr>
           </tbody>
         </table>
