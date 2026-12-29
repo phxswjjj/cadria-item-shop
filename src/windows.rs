@@ -410,6 +410,30 @@ fn execute_bot_action(action: BotAction, bounds: Rect) -> io::Result<()> {
             mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
             mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
         },
+        BotAction::MouseMove {
+            x,
+            y,
+            delta_y,
+            duration,
+        } => {
+            let start_x = bounds.left.saturating_add(x as i32);
+            let start_y = bounds.top.saturating_add(y as i32);
+            let destination_y = start_y.saturating_add(delta_y as i32);
+            const STEPS: u32 = 60;
+            let delay = duration / STEPS;
+            for step in 0..=STEPS {
+                let progress = step as i64;
+                let x = i64::from(start_x);
+                let y = i64::from(start_y)
+                    + (i64::from(destination_y - start_y) * progress / i64::from(STEPS));
+                if unsafe { SetCursorPos(x as i32, y as i32) } == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                if step < STEPS {
+                    thread::sleep(delay);
+                }
+            }
+        }
         BotAction::KeyPress { virtual_key } => unsafe {
             keybd_event(virtual_key as u8, 0, 0, 0);
             keybd_event(virtual_key as u8, 0, KEYEVENTF_KEYUP, 0);
@@ -1351,7 +1375,9 @@ pub fn run(title: &str) -> io::Result<()> {
                         .map(|track| track.mark),
                 );
                 state_machine.update(visible_marks);
-                if let Some(action) = bot.next_action(&state_machine) {
+                if let Some(action) =
+                    bot.next_action(&state_machine, (bounds.bottom - bounds.top).max(0) as usize)
+                {
                     execute_bot_action(action, bounds)?;
                 }
                 overlay.show(bounds, state_machine.marks())?;
