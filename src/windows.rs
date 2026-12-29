@@ -4,8 +4,9 @@ use cadria_item_shop::recognition::{
     IconKind, IconMatch, classify_resource_at, completion_belongs_to_work_bar, find_back_icons,
     find_collect_resource_icons, find_completed_general_work_bar_icons,
     find_completed_general_work_bar_icons_at_width, find_empty_general_work_bar_icons,
-    find_faction_icons, find_go_town_icons, find_manufacture_execute_icons, find_manufacture_icons,
-    find_resource_icons, find_robot_work_bar_icons, find_shop_orders_icons, verify_work_bar_at,
+    find_faction_icons, find_go_town_icons, find_leave_icons, find_manufacture_execute_icons,
+    find_manufacture_icons, find_resource_icons, find_robot_work_bar_icons, find_shop_orders_icons,
+    verify_work_bar_at,
 };
 use cadria_item_shop::state::StateMachine;
 use std::cell::RefCell;
@@ -941,6 +942,7 @@ enum ScanResult {
     ShopOrders(u64, Vec<IconMatch>),
     GoTown(u64, Vec<IconMatch>),
     ManufactureExecute(u64, Vec<IconMatch>),
+    Leave(u64, Vec<IconMatch>),
 }
 
 fn same_resource_position(a: IconMatch, b: IconMatch) -> bool {
@@ -1105,6 +1107,16 @@ pub fn run(title: &str) -> io::Result<()> {
     thread::spawn(move || {
         while let Ok((generation, offset_y, pixels, width, height)) = receive_general_frames.recv()
         {
+            let mut leave = find_leave_icons(&pixels, width, height);
+            for mark in &mut leave {
+                mark.y += offset_y;
+            }
+            if general_results
+                .send(ScanResult::Leave(generation, leave))
+                .is_err()
+            {
+                break;
+            }
             let mut execute = find_manufacture_execute_icons(&pixels, width, height);
             for mark in &mut execute {
                 mark.y += offset_y;
@@ -1219,6 +1231,7 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut shop_orders_marks = Vec::new();
     let mut go_town_marks = Vec::new();
     let mut execute_marks = Vec::new();
+    let mut leave_marks = Vec::new();
     let mut resource_tracks: Vec<ResourceTrack> = Vec::new();
     let mut general_pending = false;
     let mut completed_pending = false;
@@ -1275,6 +1288,7 @@ pub fn run(title: &str) -> io::Result<()> {
             shop_orders_marks.clear();
             go_town_marks.clear();
             execute_marks.clear();
+            leave_marks.clear();
             resource_tracks.clear();
             previous_bounds = bounds;
             last_general_scan = Instant::now() - GENERAL_SCAN_INTERVAL;
@@ -1347,6 +1361,11 @@ pub fn run(title: &str) -> io::Result<()> {
                         execute_marks = found;
                     }
                 }
+                ScanResult::Leave(result_generation, found) => {
+                    if result_generation == generation {
+                        leave_marks = found;
+                    }
+                }
                 ScanResult::Resources(result_generation, found) => {
                     resource_pending = false;
                     if result_generation != generation {
@@ -1382,6 +1401,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 shop_orders_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 go_town_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 execute_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                leave_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 let mut visible_marks: Vec<_> = general_marks
                     .iter()
                     .copied()
@@ -1404,6 +1424,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 visible_marks.extend_from_slice(&shop_orders_marks);
                 visible_marks.extend_from_slice(&go_town_marks);
                 visible_marks.extend_from_slice(&execute_marks);
+                visible_marks.extend_from_slice(&leave_marks);
                 visible_marks.extend(
                     resource_tracks
                         .iter()
@@ -1429,6 +1450,7 @@ pub fn run(title: &str) -> io::Result<()> {
                     } else {
                         general_marks.clear();
                         execute_marks.clear();
+                        leave_marks.clear();
                     }
                 }
                 if !completed_pending && last_completed_scan.elapsed() >= COMPLETED_SCAN_INTERVAL {

@@ -64,6 +64,13 @@ const MANUFACTURE_EXECUTE: Badge = Badge {
     pixels: include_bytes!("../../assets/manufacture-execute.bgra"),
     sizes: &[94, 110, 125, 140, 156, 174, 195, 218, 250],
 };
+const LEAVE: Badge = Badge {
+    kind: IconKind::Leave,
+    width: 191,
+    height: 75,
+    pixels: include_bytes!("../../assets/leave.bgra"),
+    sizes: &[115, 134, 153, 172, 191, 213, 239, 267, 305],
+};
 
 impl Badge {
     fn height(&self, width: usize) -> usize {
@@ -452,6 +459,7 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
         IconKind::ManufactureExecute => &MANUFACTURE_EXECUTE,
+        IconKind::Leave => &LEAVE,
         _ => return Vec::new(),
     };
     find_badge(pixels, width, height, badge)
@@ -481,6 +489,7 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
         IconKind::ManufactureExecute => &MANUFACTURE_EXECUTE,
+        IconKind::Leave => &LEAVE,
         _ => return false,
     };
     let fine = probes(badge, previous.width, previous.height, 16, 8);
@@ -521,6 +530,23 @@ pub(super) fn belongs_to(empty: IconMatch, complete: IconMatch) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leave_button_requires_its_label() {
+        let found = find(LEAVE.pixels, 191, 75, IconKind::Leave);
+        assert_eq!(found, vec![LEAVE.mark(0, 0, 191)]);
+        assert!(verify(LEAVE.pixels, 191, 75, found[0]));
+        let mut blank = LEAVE.pixels.to_vec();
+        for y in 0..75 {
+            for x in 60..132 {
+                let dest = (y * 191 + x) * 4;
+                let source = (y * 191 + 45) * 4;
+                blank.copy_within(source..source + 4, dest);
+            }
+        }
+        assert!(!verify(&blank, 191, 75, found[0]));
+        assert!(find(&blank, 191, 75, IconKind::Leave).is_empty());
+    }
 
     #[test]
     fn detects_collect_resource_in_reported_game_screen() {
@@ -704,6 +730,7 @@ mod tests {
             (&SHOP_ORDERS, [94, 126, 157, 196, 251]),
             (&GO_TOWN, [67, 90, 112, 140, 179]),
             (&MANUFACTURE_EXECUTE, [94, 125, 156, 195, 218]),
+            (&LEAVE, [115, 153, 191, 239, 267]),
         ] {
             for size in sizes {
                 let (width, height) = (300, 260);

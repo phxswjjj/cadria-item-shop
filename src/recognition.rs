@@ -16,6 +16,7 @@ pub enum IconKind {
     ShopOrders,
     GoTown,
     ManufactureExecute,
+    Leave,
     RobotWorkBarEmpty,
     CollectResourcesExpanded,
     CollectResourcesClosed,
@@ -33,6 +34,7 @@ impl IconKind {
             Self::ShopOrders => "商鋪訂單",
             Self::GoTown => "GO城鎮",
             Self::ManufactureExecute => "製造(執行)",
+            Self::Leave => "離開",
             Self::RobotWorkBarEmpty => "機器人作業欄(空)",
             Self::CollectResourcesExpanded => "收資源(展開)",
             Self::CollectResourcesClosed => "收資源(關閉)",
@@ -466,6 +468,11 @@ pub fn find_manufacture_execute_icons(
     badges::find(pixels, width, height, IconKind::ManufactureExecute)
 }
 
+/// Find leave buttons in a supplied frame or crop.
+pub fn find_leave_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    badges::find(pixels, width, height, IconKind::Leave)
+}
+
 /// Verify a tracked work bar in a small crop. Coordinates are crop-relative.
 pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: IconMatch) -> bool {
     if matches!(
@@ -478,6 +485,7 @@ pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: 
             | IconKind::ShopOrders
             | IconKind::GoTown
             | IconKind::ManufactureExecute
+            | IconKind::Leave
     ) {
         return badges::verify(pixels, width, height, previous);
     }
@@ -691,7 +699,8 @@ pub fn classify_resource_at(
         | IconKind::Manufacture
         | IconKind::ShopOrders
         | IconKind::GoTown
-        | IconKind::ManufactureExecute => {
+        | IconKind::ManufactureExecute
+        | IconKind::Leave => {
             return None;
         }
         IconKind::CollectResourcesExpanded => &TEMPLATES[1],
@@ -861,6 +870,7 @@ pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> 
         .chain(find_faction_icons(pixels, width, height))
         .chain(find_back_icons(pixels, width, height))
         .chain(find_manufacture_execute_icons(pixels, width, height))
+        .chain(find_leave_icons(pixels, width, height))
         .chain(find_manufacture_icons(pixels, width, height))
         .chain(find_shop_orders_icons(pixels, width, height))
         .chain(find_go_town_icons(pixels, width, height))
