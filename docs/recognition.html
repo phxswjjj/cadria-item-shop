@@ -81,6 +81,26 @@
       <h2>搜尋範圍</h2>
       <div class="grid regions">
         <article class="region">
+          <svg viewBox="0 0 240 140" role="img" aria-label="遊戲視窗上方中央為商鋪訂單搜尋區域">
+            <rect x="1" y="1" width="238" height="138" rx="8" fill="#aebbc8" fill-opacity=".22" stroke="#8295a6"/>
+            <path d="M72 1 H168 V35 H72Z" fill="#1596a0" fill-opacity=".5"/>
+            <path d="M72 1 V35 H168 V1" stroke="#007d88" stroke-dasharray="5 3" fill="none"/>
+            <text x="120" y="23" text-anchor="middle" font-size="13" fill="#123842" font-weight="700">上方中央</text>
+          </svg>
+          <h3>商鋪訂單</h3>
+          <p>搜尋視窗上方中央 40% 寬、頂部 25% 高的區域，每邊至少 256 像素。</p>
+        </article>
+        <article class="region">
+          <svg viewBox="0 0 240 140" role="img" aria-label="遊戲視窗右側百分之三十為製造搜尋區域">
+            <rect x="1" y="1" width="238" height="138" rx="8" fill="#aebbc8" fill-opacity=".22" stroke="#8295a6"/>
+            <path d="M168 1 H231 Q239 1 239 9 V131 Q239 139 231 139 H168Z" fill="#1596a0" fill-opacity=".5"/>
+            <path d="M168 1 V139" stroke="#007d88" stroke-dasharray="5 3"/>
+            <text x="203" y="75" text-anchor="middle" font-size="13" fill="#123842" font-weight="700">右側 30%</text>
+          </svg>
+          <h3>製造</h3>
+          <p>搜尋視窗右側 30% 寬度的全高區域。</p>
+        </article>
+        <article class="region">
           <svg viewBox="0 0 240 140" role="img" aria-label="遊戲視窗底部百分之三十為搜尋區域">
             <rect x="1" y="1" width="238" height="138" rx="8" fill="#aebbc8" fill-opacity=".22" stroke="#8295a6"/>
             <path d="M1 98 H239 V131 Q239 139 231 139 H9 Q1 139 1 131Z" fill="#1596a0" fill-opacity=".5"/>
@@ -135,6 +155,22 @@
       <h2>圖片範本</h2>
       <p class="muted">點選圖片可開啟原始 PNG。程式內嵌對應的 BGRA 檔案進行比對。</p>
       <div class="grid cards">
+        <article>
+          <figure>
+            <div class="picture"><a href="../assets/shop-orders.png"><img src="../assets/shop-orders.png" alt="商鋪訂單標題"></a></div>
+            <h3>商鋪訂單</h3>
+            <figcaption>157 × 48 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>上方中央 40% 寬、頂部 25% 高</dd><dt>特殊作法</dt><dd>比對標題文字與背景，使用多尺寸取樣及位置調整。</dd></dl>
+        </article>
+        <article>
+          <figure>
+            <div class="picture"><a href="../assets/manufacture.png"><img src="../assets/manufacture.png" alt="金色製造按鈕"></a></div>
+            <h3>製造</h3>
+            <figcaption>158 × 57 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>右側 30% 寬，全高</dd><dt>特殊作法</dt><dd>比對按鈕外觀及中央文字，避免將其他金色按鈕誤標。支援多個按鈕與不同尺寸。</dd></dl>
+        </article>
         <article>
           <figure>
             <div class="picture variants">
@@ -227,6 +263,8 @@
             <tr><td>一般作業欄(完成)</td><td>100 ms</td><td>事件迴圈複查；另外記住最近使用的寬度</td></tr>
             <tr><td>機器人作業欄(空)、收取資源</td><td>500 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>返回、勢力</td><td>100 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>製造</td><td>100 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>商鋪訂單</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>收資源(展開／關閉)</td><td>100 ms</td><td>箭頭變化時重新分類；消失時隱藏，追蹤資料最多保留 2 秒</td></tr>
           </tbody>
         </table>

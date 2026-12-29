@@ -36,6 +36,20 @@ const BACK: Badge = Badge {
     pixels: include_bytes!("../../assets/back.bgra"),
     sizes: &[65, 78, 90, 99, 108, 120, 135, 151, 173, 194],
 };
+const MANUFACTURE: Badge = Badge {
+    kind: IconKind::Manufacture,
+    width: 158,
+    height: 57,
+    pixels: include_bytes!("../../assets/manufacture.bgra"),
+    sizes: &[95, 111, 126, 142, 158, 176, 198, 221, 253, 285],
+};
+const SHOP_ORDERS: Badge = Badge {
+    kind: IconKind::ShopOrders,
+    width: 157,
+    height: 48,
+    pixels: include_bytes!("../../assets/shop-orders.bgra"),
+    sizes: &[94, 110, 126, 142, 157, 176, 196, 224, 251, 283],
+};
 
 impl Badge {
     fn height(&self, width: usize) -> usize {
@@ -135,6 +149,17 @@ pub(super) fn score(
     linear.min(nearest) / count
 }
 
+// The button background is shared by other actions. Check the central text
+// separately so a gold button with another label does not pass on color alone.
+fn manufacture_text_probes(width: usize, height: usize) -> Vec<Probe> {
+    probes(&MANUFACTURE, width, height, 40, 16)
+        .into_iter()
+        .filter(|p| {
+            (30..=70).contains(&(p.x * 100 / width)) && (15..=85).contains(&(p.y * 100 / height))
+        })
+        .collect()
+}
+
 // Reject most screen positions using a few widely spaced samples.
 fn contrast_pair(probes: &[Probe]) -> (usize, usize, u16) {
     let mut best = (0, 0, 0);
@@ -199,9 +224,16 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
         let coarse = probes(badge, size, h, 6, 4);
         let fine = probes(badge, size, h, 16, 8);
         let pair = contrast_pair(&coarse);
-        for y in (0..=height - h).step_by(3) {
-            for x in (0..=width - size).step_by(3) {
-                if !may_match(pixels, width, x, y, &coarse, pair) {
+        let step = if badge.kind == IconKind::ShopOrders {
+            2
+        } else {
+            3
+        };
+        for y in (0..=height - h).step_by(step) {
+            for x in (0..=width - size).step_by(step) {
+                if badge.kind != IconKind::ShopOrders
+                    && !may_match(pixels, width, x, y, &coarse, pair)
+                {
                     continue;
                 }
                 if score(pixels, width, x, y, &coarse, 65) == u32::MAX {
@@ -239,11 +271,19 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
                 continue;
             }
             let fine = probes(badge, w, rh, 16, 8);
+            let text =
+                (badge.kind == IconKind::Manufacture).then(|| manufacture_text_probes(w, rh));
             let left = cx.saturating_sub(w / 2);
             let top = cy.saturating_sub(rh / 2);
             for yy in top.saturating_sub(3)..=top.saturating_add(3).min(height - rh) {
                 for xx in left.saturating_sub(3)..=left.saturating_add(3).min(width - w) {
                     let error = score(pixels, width, xx, yy, &fine, 20);
+                    if text
+                        .as_ref()
+                        .is_some_and(|text| score(pixels, width, xx, yy, text, 24) == u32::MAX)
+                    {
+                        continue;
+                    }
                     if error != u32::MAX && best.is_none_or(|(old, _, _, _)| error < old) {
                         best = Some((error, xx, yy, w));
                     }
@@ -376,6 +416,8 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
         IconKind::CollectResourceAction => &COLLECT,
         IconKind::Faction => &FACTION,
         IconKind::Back => &BACK,
+        IconKind::Manufacture => &MANUFACTURE,
+        IconKind::ShopOrders => &SHOP_ORDERS,
         _ => return Vec::new(),
     };
     find_badge(pixels, width, height, badge)
@@ -401,16 +443,24 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         IconKind::CollectResourceAction => &COLLECT,
         IconKind::Faction => &FACTION,
         IconKind::Back => &BACK,
+        IconKind::Manufacture => &MANUFACTURE,
+        IconKind::ShopOrders => &SHOP_ORDERS,
         _ => return false,
     };
     let fine = probes(badge, previous.width, previous.height, 16, 8);
+    let text = (previous.kind == IconKind::Manufacture)
+        .then(|| manufacture_text_probes(previous.width, previous.height));
     for y in
         previous.y.saturating_sub(2)..=previous.y.saturating_add(2).min(height - previous.height)
     {
         for x in
             previous.x.saturating_sub(2)..=previous.x.saturating_add(2).min(width - previous.width)
         {
-            if score(pixels, width, x, y, &fine, 20) != u32::MAX {
+            if score(pixels, width, x, y, &fine, 20) != u32::MAX
+                && text
+                    .as_ref()
+                    .is_none_or(|text| score(pixels, width, x, y, text, 24) != u32::MAX)
+            {
                 return true;
             }
         }
@@ -430,6 +480,48 @@ pub(super) fn belongs_to(empty: IconMatch, complete: IconMatch) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognizes_shop_orders_and_rejects_an_empty_heading() {
+        let found = find(SHOP_ORDERS.pixels, 157, 48, IconKind::ShopOrders);
+        assert_eq!(found, vec![SHOP_ORDERS.mark(0, 0, 157)]);
+        assert!(verify(SHOP_ORDERS.pixels, 157, 48, found[0]));
+        let mut blank = SHOP_ORDERS.pixels.to_vec();
+        for y in 0..48 {
+            for x in 0..157 {
+                let dest = (y * 157 + x) * 4;
+                let source = (y * 157 + 1) * 4;
+                blank.copy_within(source..source + 4, dest);
+            }
+        }
+        assert!(find(&blank, 157, 48, IconKind::ShopOrders).is_empty());
+        assert!(!verify(&blank, 157, 48, found[0]));
+    }
+
+    #[test]
+    fn recognizes_manufacture_text_in_game_screen_and_rejects_blank_buttons() {
+        let frame = include_bytes!("../../tests/fixtures/manufacture-screen.bgra");
+        let found = find(frame, 175, 70, IconKind::Manufacture);
+        assert!(
+            found
+                .iter()
+                .any(|m| (m.x..m.x + m.width).contains(&88) && (m.y..m.y + m.height).contains(&35)),
+            "{found:?}"
+        );
+        for mark in found {
+            assert!(verify(frame, 175, 70, mark));
+        }
+        let mut blank = MANUFACTURE.pixels.to_vec();
+        for y in 0..MANUFACTURE.height {
+            for x in 48..110 {
+                let dest = (y * MANUFACTURE.width + x) * 4;
+                let source = (y * MANUFACTURE.width + 30) * 4;
+                blank.copy_within(source..source + 4, dest);
+            }
+        }
+        assert!(find(&blank, 158, 57, IconKind::Manufacture).is_empty());
+        assert!(!verify(&blank, 158, 57, MANUFACTURE.mark(0, 0, 158)));
+    }
 
     #[test]
     fn detects_back_and_faction_in_game_screen_crops() {
@@ -506,6 +598,8 @@ mod tests {
             (&COLLECT, [66, 96, 117, 150, 165]),
             (&FACTION, [81, 108, 135, 169, 189]),
             (&BACK, [65, 90, 108, 135, 173]),
+            (&MANUFACTURE, [95, 126, 158, 198, 253]),
+            (&SHOP_ORDERS, [94, 126, 157, 196, 251]),
         ] {
             for size in sizes {
                 let (width, height) = (300, 200);
