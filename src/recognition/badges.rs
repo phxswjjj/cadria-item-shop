@@ -57,6 +57,13 @@ const GO_TOWN: Badge = Badge {
     pixels: include_bytes!("../../assets/go-town.bgra"),
     sizes: &[67, 79, 90, 101, 112, 125, 140, 157, 179, 202],
 };
+const MANUFACTURE_EXECUTE: Badge = Badge {
+    kind: IconKind::ManufactureExecute,
+    width: 156,
+    height: 68,
+    pixels: include_bytes!("../../assets/manufacture-execute.bgra"),
+    sizes: &[94, 110, 125, 140, 156, 174, 195, 218, 250],
+};
 
 impl Badge {
     fn height(&self, width: usize) -> usize {
@@ -90,7 +97,9 @@ pub(super) fn probes(
     rows: usize,
 ) -> Vec<Probe> {
     let mut result = Vec::with_capacity(columns * rows);
-    let spread = if matches!(badge.kind, IconKind::Tool | IconKind::RobotWorkBarEmpty) {
+    let spread = if badge.kind == IconKind::ManufactureExecute {
+        0.98
+    } else if matches!(badge.kind, IconKind::Tool | IconKind::RobotWorkBarEmpty) {
         0.96
     } else {
         0.8
@@ -164,6 +173,14 @@ fn manufacture_text_probes(width: usize, height: usize) -> Vec<Probe> {
         .filter(|p| {
             (30..=70).contains(&(p.x * 100 / width)) && (15..=85).contains(&(p.y * 100 / height))
         })
+        .collect()
+}
+
+// Check the keyboard hint to distinguish the execution button.
+fn execution_hint_probes(width: usize, height: usize) -> Vec<Probe> {
+    probes(&MANUFACTURE_EXECUTE, width, height, 40, 20)
+        .into_iter()
+        .filter(|p| p.x * 100 / width >= 80 && p.y * 100 / height <= 40)
         .collect()
 }
 
@@ -280,6 +297,8 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
             let fine = probes(badge, w, rh, 16, 8);
             let text =
                 (badge.kind == IconKind::Manufacture).then(|| manufacture_text_probes(w, rh));
+            let hint =
+                (badge.kind == IconKind::ManufactureExecute).then(|| execution_hint_probes(w, rh));
             let left = cx.saturating_sub(w / 2);
             let top = cy.saturating_sub(rh / 2);
             for yy in top.saturating_sub(3)..=top.saturating_add(3).min(height - rh) {
@@ -288,6 +307,12 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
                     if text
                         .as_ref()
                         .is_some_and(|text| score(pixels, width, xx, yy, text, 24) == u32::MAX)
+                    {
+                        continue;
+                    }
+                    if hint
+                        .as_ref()
+                        .is_some_and(|hint| score(pixels, width, xx, yy, hint, 24) == u32::MAX)
                     {
                         continue;
                     }
@@ -426,6 +451,7 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
+        IconKind::ManufactureExecute => &MANUFACTURE_EXECUTE,
         _ => return Vec::new(),
     };
     find_badge(pixels, width, height, badge)
@@ -454,11 +480,14 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
+        IconKind::ManufactureExecute => &MANUFACTURE_EXECUTE,
         _ => return false,
     };
     let fine = probes(badge, previous.width, previous.height, 16, 8);
     let text = (previous.kind == IconKind::Manufacture)
         .then(|| manufacture_text_probes(previous.width, previous.height));
+    let hint = (previous.kind == IconKind::ManufactureExecute)
+        .then(|| execution_hint_probes(previous.width, previous.height));
     for y in
         previous.y.saturating_sub(2)..=previous.y.saturating_add(2).min(height - previous.height)
     {
@@ -469,6 +498,9 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
                 && text
                     .as_ref()
                     .is_none_or(|text| score(pixels, width, x, y, text, 24) != u32::MAX)
+                && hint
+                    .as_ref()
+                    .is_none_or(|hint| score(pixels, width, x, y, hint, 24) != u32::MAX)
             {
                 return true;
             }
@@ -489,6 +521,67 @@ pub(super) fn belongs_to(empty: IconMatch, complete: IconMatch) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_collect_resource_in_reported_game_screen() {
+        let frame = include_bytes!("../../tests/fixtures/collect-resource-screen.bgra");
+        let found = find(frame, 145, 130, IconKind::CollectResourceAction);
+        assert!(
+            found.iter().any(|m| m.x.abs_diff(15) <= 8
+                && m.y.abs_diff(17) <= 8
+                && m.width.abs_diff(110) <= 12),
+            "{found:?}"
+        );
+        for mark in found {
+            assert!(verify(frame, 145, 130, mark), "{mark:?}");
+            let left = mark.x.saturating_sub(3);
+            let top = mark.y.saturating_sub(3);
+            let right = (mark.x + mark.width + 3).min(145);
+            let bottom = (mark.y + mark.height + 3).min(130);
+            let mut patch = Vec::new();
+            for y in top..bottom {
+                patch.extend_from_slice(&frame[(y * 145 + left) * 4..(y * 145 + right) * 4]);
+            }
+            let local = IconMatch {
+                x: mark.x - left,
+                y: mark.y - top,
+                ..mark
+            };
+            assert!(
+                verify(&patch, right - left, bottom - top, local),
+                "{local:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn execution_requires_the_keyboard_hint() {
+        let frame = MANUFACTURE_EXECUTE.pixels;
+        let found = find(frame, 156, 68, IconKind::ManufactureExecute);
+        assert_eq!(found, vec![MANUFACTURE_EXECUTE.mark(0, 0, 156)]);
+        assert!(verify(frame, 156, 68, found[0]));
+        let combined = crate::recognition::find_icons(frame, 156, 68);
+        assert!(
+            combined
+                .iter()
+                .any(|m| m.kind == IconKind::ManufactureExecute),
+            "{combined:?}"
+        );
+        assert!(
+            !combined.iter().any(|m| m.kind == IconKind::Manufacture),
+            "{combined:?}"
+        );
+        let mut without_hint = frame.to_vec();
+        for y in 0..28 {
+            for x in 124..156 {
+                let dest = (y * 156 + x) * 4;
+                let source = (y * 156 + 120) * 4;
+                without_hint.copy_within(source..source + 4, dest);
+            }
+        }
+        assert!(!verify(&without_hint, 156, 68, found[0]));
+        assert!(find(&without_hint, 156, 68, IconKind::ManufactureExecute).is_empty());
+    }
 
     #[test]
     fn recognizes_shop_orders_and_rejects_an_empty_heading() {
@@ -610,6 +703,7 @@ mod tests {
             (&MANUFACTURE, [95, 126, 158, 198, 253]),
             (&SHOP_ORDERS, [94, 126, 157, 196, 251]),
             (&GO_TOWN, [67, 90, 112, 140, 179]),
+            (&MANUFACTURE_EXECUTE, [94, 125, 156, 195, 218]),
         ] {
             for size in sizes {
                 let (width, height) = (300, 260);

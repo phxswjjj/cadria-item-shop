@@ -1,39 +1,78 @@
 use crate::recognition::{IconKind, IconMatch};
+use std::time::{Duration, Instant};
 
-/// A game situation identified by one or more visible UI markers.
+const MANUFACTURE_SCENARIO_DURATION: Duration = Duration::from_secs(60);
+
+/// The single active game situation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scenario {
     Shop,
     Faction,
+    ShopOrders,
+    Manufacture,
 }
 
-/// Keeps the latest recognized marker positions and derives the current situation.
+/// Keeps the latest marker positions and the single active game situation.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct StateMachine {
     marks: Vec<IconMatch>,
+    scenario: Option<Scenario>,
+    scenario_started_at: Option<Instant>,
 }
 
 impl StateMachine {
-    /// Replace the saved positions with the markers visible in the latest frame.
+    /// Replace saved marker positions and refresh the marker-derived situation.
     pub fn update(&mut self, marks: Vec<IconMatch>) {
+        self.update_at(marks, Instant::now());
+    }
+
+    /// Deterministic update variant for tests and time-aware callers.
+    pub fn update_at(&mut self, marks: Vec<IconMatch>, now: Instant) {
         self.marks = marks;
+        if self.scenario == Some(Scenario::Manufacture)
+            && self.scenario_started_at.is_some_and(|started| {
+                now.saturating_duration_since(started) < MANUFACTURE_SCENARIO_DURATION
+            })
+        {
+            return;
+        }
+
+        self.scenario_started_at = None;
+        self.scenario = if self.has_marker(IconKind::ShopOrders) {
+            Some(Scenario::ShopOrders)
+        } else if self.has_marker(IconKind::Faction) {
+            Some(Scenario::Faction)
+        } else if self.has_marker(IconKind::GoTown) {
+            Some(Scenario::Shop)
+        } else {
+            None
+        };
+    }
+
+    /// Enter a timed scenario such as Manufacture.
+    pub fn enter_scenario(&mut self, scenario: Scenario) {
+        self.enter_scenario_at(scenario, Instant::now());
+    }
+
+    /// Deterministic scenario transition variant for tests and time-aware callers.
+    pub fn enter_scenario_at(&mut self, scenario: Scenario, now: Instant) {
+        self.scenario = Some(scenario);
+        self.scenario_started_at = (scenario == Scenario::Manufacture).then_some(now);
+    }
+
+    /// Return the one active scenario, if any.
+    pub fn scenario(&self) -> Option<Scenario> {
+        self.scenario
+    }
+
+    /// Return the time at which the current scenario began.
+    pub fn scenario_started_at(&self) -> Option<Instant> {
+        self.scenario_started_at
     }
 
     /// Return the markers currently saved by the state machine.
     pub fn marks(&self) -> &[IconMatch] {
         &self.marks
-    }
-
-    /// Return all situations whose defining marker is currently present.
-    pub fn scenarios(&self) -> Vec<Scenario> {
-        let mut scenarios = Vec::with_capacity(2);
-        if self.has_marker(IconKind::GoTown) {
-            scenarios.push(Scenario::Shop);
-        }
-        if self.has_marker(IconKind::Faction) {
-            scenarios.push(Scenario::Faction);
-        }
-        scenarios
     }
 
     fn has_marker(&self, kind: IconKind) -> bool {
@@ -45,6 +84,7 @@ impl StateMachine {
 mod tests {
     use super::{Scenario, StateMachine};
     use crate::recognition::{IconKind, IconMatch};
+    use std::time::{Duration, Instant};
 
     fn mark(kind: IconKind, x: usize, y: usize) -> IconMatch {
         IconMatch {
@@ -57,34 +97,57 @@ mod tests {
     }
 
     #[test]
-    fn stores_marker_positions_and_identifies_shop_situation() {
+    fn saves_marker_positions_and_selects_only_one_marker_derived_scenario() {
         let go_town = mark(IconKind::GoTown, 31, 47);
         let mut state = StateMachine::default();
-        state.update(vec![go_town]);
+        let shop_orders = mark(IconKind::ShopOrders, 80, 12);
+        state.update(vec![go_town, mark(IconKind::Faction, 8, 12), shop_orders]);
 
-        assert_eq!(state.marks(), &[go_town]);
-        assert_eq!(state.scenarios(), vec![Scenario::Shop]);
+        assert_eq!(
+            state.marks(),
+            &[go_town, mark(IconKind::Faction, 8, 12), shop_orders]
+        );
+        assert_eq!(state.scenario(), Some(Scenario::ShopOrders));
     }
 
     #[test]
-    fn identifies_faction_situation() {
+    fn identifies_faction_and_shop_orders_scenarios() {
         let mut state = StateMachine::default();
         state.update(vec![mark(IconKind::Faction, 8, 12)]);
+        assert_eq!(state.scenario(), Some(Scenario::Faction));
 
-        assert_eq!(state.scenarios(), vec![Scenario::Faction]);
+        state.update(vec![mark(IconKind::ShopOrders, 80, 12)]);
+        assert_eq!(state.scenario(), Some(Scenario::ShopOrders));
     }
 
     #[test]
-    fn reports_both_situations_and_clears_old_positions_on_update() {
+    fn manufacture_scenario_exits_after_one_minute_to_marker_derived_scenario() {
+        let start = Instant::now();
         let mut state = StateMachine::default();
-        state.update(vec![
-            mark(IconKind::GoTown, 1, 2),
-            mark(IconKind::Faction, 3, 4),
-        ]);
-        assert_eq!(state.scenarios(), vec![Scenario::Shop, Scenario::Faction]);
+        state.update_at(vec![mark(IconKind::ShopOrders, 80, 12)], start);
+        state.enter_scenario_at(Scenario::Manufacture, start);
 
+        state.update_at(
+            vec![mark(IconKind::ShopOrders, 80, 12)],
+            start + Duration::from_secs(59),
+        );
+        assert_eq!(state.scenario(), Some(Scenario::Manufacture));
+
+        state.update_at(
+            vec![mark(IconKind::ShopOrders, 80, 12)],
+            start + Duration::from_secs(60),
+        );
+        assert_eq!(state.scenario(), Some(Scenario::ShopOrders));
+        assert_eq!(state.scenario_started_at(), None);
+    }
+
+    #[test]
+    fn clears_marks_and_scenario_when_no_marker_is_visible() {
+        let mut state = StateMachine::default();
+        state.update(vec![mark(IconKind::Faction, 8, 12)]);
         state.update(Vec::new());
+
         assert!(state.marks().is_empty());
-        assert!(state.scenarios().is_empty());
+        assert_eq!(state.scenario(), None);
     }
 }

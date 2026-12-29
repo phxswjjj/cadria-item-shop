@@ -71,7 +71,7 @@
         </article>
         <article>
           <h3>狀態機</h3>
-          <p><code>StateMachine</code> 保存目前可見標示的位置。每次更新會以最新可見標示取代舊資料，視窗不可用或標示消失時清空相應狀態。</p>
+          <p><code>StateMachine</code> 保存目前可見標示的位置，並只保留一個作用中的情境。一般情境由標示更新，製造情境則由 Bot 進入並限時維持。</p>
         </article>
         <article>
           <h3>Bot</h3>
@@ -88,10 +88,12 @@
           <tbody>
             <tr><td><span class="tag">店舖</span></td><td>目前標示中有 <code>GO城鎮</code></td><td>對應 <code>Scenario::Shop</code></td></tr>
             <tr><td><span class="tag">勢力</span></td><td>目前標示中有 <code>勢力</code></td><td>對應 <code>Scenario::Faction</code></td></tr>
+            <tr><td><span class="tag">商舖訂單</span></td><td>目前標示中有 <code>商舖訂單</code></td><td>對應 <code>Scenario::ShopOrders</code></td></tr>
+            <tr><td><span class="tag">製造</span></td><td>Bot 在商舖訂單情境中點擊製造標示後進入</td><td>對應 <code>Scenario::Manufacture</code>，維持 1 分鐘後退出並回到標示判定的情境</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="note">情境會依各自標示獨立判斷。若兩種標示同時存在，狀態機會同時回報「店舖」與「勢力」。</p>
+      <p class="note">情境只會有一種。一般標示同時命中時，以「商舖訂單」優先於「勢力」，「勢力」優先於「店舖」。Bot 從商舖訂單進入「製造」後，製造情境會暫時覆蓋標示判定，滿 1 分鐘後再依目前標示切換回一般情境。</p>
     </section>
 
     <section id="bot-rules">
@@ -110,17 +112,37 @@
               <td>從標示中心開始，純移動游標向下，移動距離為遊戲視窗高度的 80%。不按滑鼠鍵。</td>
               <td>1 小時</td>
             </tr>
+            <tr>
+              <td>商舖訂單 + <code>製造</code> + <code>一般作業欄(空)</code></td>
+              <td>左鍵點擊 <code>製造</code> 標示中心。</td>
+              <td>10 秒</td>
+            </tr>
+            <tr>
+              <td>商舖訂單 + <code>製造</code></td>
+              <td>左鍵點擊第一個 <code>一般作業欄(完成)</code> 標示的中心。</td>
+              <td>10 秒</td>
+            </tr>
+            <tr>
+              <td>製造</td>
+              <td>左鍵點擊 <code>收取資源</code> 標示。</td>
+              <td>1 分鐘</td>
+            </tr>
+            <tr>
+              <td>剛進入製造</td>
+              <td>等待 2 秒後左鍵點擊 <code>製造(執行)</code> 標示，之後依冷卻再次檢查。</td>
+              <td>10 秒</td>
+            </tr>
           </tbody>
         </table>
       </div>
-      <p class="note">向下移動耗時 2 秒。若展開與關閉標示同時存在，Bot 先檢查展開標示，且每次狀態更新最多產生一個操作。</p>
+      <p class="note">向下移動耗時 2 秒。若展開與關閉標示同時存在，Bot 先檢查展開標示。商舖訂單情境若同時有空欄和完成標示，先點製造標示。商舖訂單的兩種點擊共用 10 秒冷卻。製造情境中，延遲的製造(執行)點擊優先於收取資源點擊。每次狀態更新最多產生一個操作。</p>
     </section>
 
     <section id="timing">
       <h2>冷卻與時間</h2>
       <article>
         <ul>
-          <li>兩項操作各自計算冷卻時間，執行其中一項不會延後另一項。</li>
+          <li>每項操作各自計算冷卻時間，執行其中一項不會延後其他操作。</li>
           <li>冷卻從 Bot 產生操作時開始計算，標示短暫消失不會重設冷卻。</li>
           <li>Bot 在遊戲視窗位於前景且程式處於執行狀態時檢查規則。</li>
           <li>冷卻狀態只存在於程式執行期間，重新啟動後會重新計時。</li>

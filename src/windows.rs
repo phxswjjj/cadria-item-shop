@@ -4,8 +4,8 @@ use cadria_item_shop::recognition::{
     IconKind, IconMatch, classify_resource_at, completion_belongs_to_work_bar, find_back_icons,
     find_collect_resource_icons, find_completed_general_work_bar_icons,
     find_completed_general_work_bar_icons_at_width, find_empty_general_work_bar_icons,
-    find_faction_icons, find_go_town_icons, find_manufacture_icons, find_resource_icons,
-    find_robot_work_bar_icons, find_shop_orders_icons, verify_work_bar_at,
+    find_faction_icons, find_go_town_icons, find_manufacture_execute_icons, find_manufacture_icons,
+    find_resource_icons, find_robot_work_bar_icons, find_shop_orders_icons, verify_work_bar_at,
 };
 use cadria_item_shop::state::StateMachine;
 use std::cell::RefCell;
@@ -255,6 +255,7 @@ const DEFAULT_GUI_FONT: i32 = 17;
 const GENERAL_SCAN_INTERVAL: Duration = Duration::from_millis(100);
 const COMPLETED_SCAN_INTERVAL: Duration = Duration::from_millis(100);
 const ROBOT_SCAN_INTERVAL: Duration = Duration::from_millis(500);
+const COLLECT_ACTION_SCAN_INTERVAL: Duration = Duration::from_millis(200);
 const RESOURCE_SCAN_INTERVAL: Duration = Duration::from_millis(100);
 const BACK_SCAN_INTERVAL: Duration = Duration::from_millis(100);
 const FACTION_SCAN_INTERVAL: Duration = Duration::from_millis(100);
@@ -939,6 +940,7 @@ enum ScanResult {
     Manufacture(u64, Vec<IconMatch>),
     ShopOrders(u64, Vec<IconMatch>),
     GoTown(u64, Vec<IconMatch>),
+    ManufactureExecute(u64, Vec<IconMatch>),
 }
 
 fn same_resource_position(a: IconMatch, b: IconMatch) -> bool {
@@ -1050,6 +1052,8 @@ pub fn run(title: &str) -> io::Result<()> {
         mpsc::sync_channel::<(u64, usize, Vec<u8>, usize, usize)>(1);
     let (robot_frames, receive_robot_frames) =
         mpsc::sync_channel::<(u64, Vec<u8>, usize, usize)>(1);
+    let (collect_frames, receive_collect_frames) =
+        mpsc::sync_channel::<(u64, Vec<u8>, usize, usize)>(1);
     let (resource_frames, receive_resource_frames) =
         mpsc::sync_channel::<(u64, usize, Vec<u8>, usize, usize)>(1);
     let (region_frames, receive_region_frames) =
@@ -1101,6 +1105,16 @@ pub fn run(title: &str) -> io::Result<()> {
     thread::spawn(move || {
         while let Ok((generation, offset_y, pixels, width, height)) = receive_general_frames.recv()
         {
+            let mut execute = find_manufacture_execute_icons(&pixels, width, height);
+            for mark in &mut execute {
+                mark.y += offset_y;
+            }
+            if general_results
+                .send(ScanResult::ManufactureExecute(generation, execute))
+                .is_err()
+            {
+                break;
+            }
             let mut marks = find_empty_general_work_bar_icons(&pixels, width, height);
             for mark in &mut marks {
                 mark.y += offset_y;
@@ -1164,8 +1178,13 @@ pub fn run(title: &str) -> io::Result<()> {
             {
                 break;
             }
+        }
+    });
+    let collect_results = results.clone();
+    thread::spawn(move || {
+        while let Ok((generation, pixels, width, height)) = receive_collect_frames.recv() {
             let actions = find_collect_resource_icons(&pixels, width, height);
-            if robot_results
+            if collect_results
                 .send(ScanResult::CollectActions(generation, actions))
                 .is_err()
             {
@@ -1199,10 +1218,12 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut manufacture_marks = Vec::new();
     let mut shop_orders_marks = Vec::new();
     let mut go_town_marks = Vec::new();
+    let mut execute_marks = Vec::new();
     let mut resource_tracks: Vec<ResourceTrack> = Vec::new();
     let mut general_pending = false;
     let mut completed_pending = false;
     let mut robot_pending = false;
+    let mut collect_pending = false;
     let mut resource_pending = false;
     let mut back_pending = false;
     let mut faction_pending = false;
@@ -1211,6 +1232,7 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut last_general_scan = Instant::now() - GENERAL_SCAN_INTERVAL;
     let mut last_completed_scan = Instant::now() - COMPLETED_SCAN_INTERVAL;
     let mut last_robot_scan = Instant::now() - ROBOT_SCAN_INTERVAL;
+    let mut last_collect_scan = Instant::now() - COLLECT_ACTION_SCAN_INTERVAL;
     let mut last_resource_scan = Instant::now() - RESOURCE_SCAN_INTERVAL;
     let mut last_back_scan = Instant::now() - BACK_SCAN_INTERVAL;
     let mut last_faction_scan = Instant::now() - FACTION_SCAN_INTERVAL;
@@ -1252,11 +1274,13 @@ pub fn run(title: &str) -> io::Result<()> {
             manufacture_marks.clear();
             shop_orders_marks.clear();
             go_town_marks.clear();
+            execute_marks.clear();
             resource_tracks.clear();
             previous_bounds = bounds;
             last_general_scan = Instant::now() - GENERAL_SCAN_INTERVAL;
             last_completed_scan = Instant::now() - COMPLETED_SCAN_INTERVAL;
             last_robot_scan = Instant::now() - ROBOT_SCAN_INTERVAL;
+            last_collect_scan = Instant::now() - COLLECT_ACTION_SCAN_INTERVAL;
             last_resource_scan = Instant::now() - RESOURCE_SCAN_INTERVAL;
             last_back_scan = Instant::now() - BACK_SCAN_INTERVAL;
             last_faction_scan = Instant::now() - FACTION_SCAN_INTERVAL;
@@ -1278,12 +1302,13 @@ pub fn run(title: &str) -> io::Result<()> {
                     }
                 }
                 ScanResult::Robot(result_generation, found) => {
+                    robot_pending = false;
                     if result_generation == generation {
                         robot_marks = found;
                     }
                 }
                 ScanResult::CollectActions(result_generation, found) => {
-                    robot_pending = false;
+                    collect_pending = false;
                     if result_generation == generation {
                         action_marks = found;
                     }
@@ -1315,6 +1340,11 @@ pub fn run(title: &str) -> io::Result<()> {
                 ScanResult::GoTown(result_generation, found) => {
                     if result_generation == generation {
                         go_town_marks = found;
+                    }
+                }
+                ScanResult::ManufactureExecute(result_generation, found) => {
+                    if result_generation == generation {
+                        execute_marks = found;
                     }
                 }
                 ScanResult::Resources(result_generation, found) => {
@@ -1351,6 +1381,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 manufacture_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 shop_orders_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 go_town_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                execute_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 let mut visible_marks: Vec<_> = general_marks
                     .iter()
                     .copied()
@@ -1365,9 +1396,14 @@ pub fn run(title: &str) -> io::Result<()> {
                 visible_marks.extend_from_slice(&action_marks);
                 visible_marks.extend_from_slice(&back_marks);
                 visible_marks.extend_from_slice(&faction_marks);
-                visible_marks.extend_from_slice(&manufacture_marks);
+                visible_marks.extend(manufacture_marks.iter().copied().filter(|&mark| {
+                    !execute_marks
+                        .iter()
+                        .any(|&execute| same_resource_position(mark, execute))
+                }));
                 visible_marks.extend_from_slice(&shop_orders_marks);
                 visible_marks.extend_from_slice(&go_town_marks);
+                visible_marks.extend_from_slice(&execute_marks);
                 visible_marks.extend(
                     resource_tracks
                         .iter()
@@ -1375,9 +1411,10 @@ pub fn run(title: &str) -> io::Result<()> {
                         .map(|track| track.mark),
                 );
                 state_machine.update(visible_marks);
-                if let Some(action) =
-                    bot.next_action(&state_machine, (bounds.bottom - bounds.top).max(0) as usize)
-                {
+                if let Some(action) = bot.next_action(
+                    &mut state_machine,
+                    (bounds.bottom - bounds.top).max(0) as usize,
+                ) {
                     execute_bot_action(action, bounds)?;
                 }
                 overlay.show(bounds, state_machine.marks())?;
@@ -1391,6 +1428,7 @@ pub fn run(title: &str) -> io::Result<()> {
                             .is_ok();
                     } else {
                         general_marks.clear();
+                        execute_marks.clear();
                     }
                 }
                 if !completed_pending && last_completed_scan.elapsed() >= COMPLETED_SCAN_INTERVAL {
@@ -1403,6 +1441,16 @@ pub fn run(title: &str) -> io::Result<()> {
                             .is_ok();
                     } else {
                         completed_marks.clear();
+                    }
+                }
+                if !collect_pending && last_collect_scan.elapsed() >= COLLECT_ACTION_SCAN_INTERVAL {
+                    last_collect_scan = Instant::now();
+                    if let Some((pixels, width, height)) = capture(bounds) {
+                        collect_pending = collect_frames
+                            .try_send((generation, pixels, width, height))
+                            .is_ok();
+                    } else {
+                        action_marks.clear();
                     }
                 }
                 if !robot_pending && last_robot_scan.elapsed() >= ROBOT_SCAN_INTERVAL {

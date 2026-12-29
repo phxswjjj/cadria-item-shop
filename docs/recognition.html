@@ -157,6 +157,14 @@
       <div class="grid cards">
         <article>
           <figure>
+            <div class="picture"><a href="../assets/manufacture-execute.png"><img src="../assets/manufacture-execute.png" alt="帶有 D 鍵提示的製造按鈕"></a></div>
+            <h3>製造(執行)</h3>
+            <figcaption>156 × 68 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>底部 30%，全寬</dd><dt>特殊作法</dt><dd>比對按鈕與右上角的 [D] 提示，與一般製造按鈕區分。共用一般作業欄的畫面擷取。</dd></dl>
+        </article>
+        <article>
+          <figure>
             <div class="picture"><a href="../assets/go-town.png"><img src="../assets/go-town.png" alt="城鎮入口圖示"></a></div>
             <h3>GO城鎮</h3>
             <figcaption>112 × 121 像素</figcaption>
@@ -269,9 +277,11 @@
           <tbody>
             <tr><td>一般作業欄(空)</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>一般作業欄(完成)</td><td>100 ms</td><td>事件迴圈複查；另外記住最近使用的寬度</td></tr>
-            <tr><td>機器人作業欄(空)、收取資源</td><td>500 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>機器人作業欄(空)</td><td>500 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>收取資源</td><td>200 ms</td><td>獨立搜尋整個視窗，事件迴圈複查</td></tr>
             <tr><td>返回、GO城鎮、勢力</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>製造</td><td>100 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>製造(執行)</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>商鋪訂單</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>收資源(展開／關閉)</td><td>100 ms</td><td>箭頭變化時重新分類；消失時隱藏，追蹤資料最多保留 2 秒</td></tr>
           </tbody>

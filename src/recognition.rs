@@ -15,6 +15,7 @@ pub enum IconKind {
     Manufacture,
     ShopOrders,
     GoTown,
+    ManufactureExecute,
     RobotWorkBarEmpty,
     CollectResourcesExpanded,
     CollectResourcesClosed,
@@ -31,6 +32,7 @@ impl IconKind {
             Self::Manufacture => "製造",
             Self::ShopOrders => "商鋪訂單",
             Self::GoTown => "GO城鎮",
+            Self::ManufactureExecute => "製造(執行)",
             Self::RobotWorkBarEmpty => "機器人作業欄(空)",
             Self::CollectResourcesExpanded => "收資源(展開)",
             Self::CollectResourcesClosed => "收資源(關閉)",
@@ -455,6 +457,15 @@ pub fn find_go_town_icons(pixels: &[u8], width: usize, height: usize) -> Vec<Ico
     badges::find(pixels, width, height, IconKind::GoTown)
 }
 
+/// Find the manufacture execution button with its keyboard hint.
+pub fn find_manufacture_execute_icons(
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+) -> Vec<IconMatch> {
+    badges::find(pixels, width, height, IconKind::ManufactureExecute)
+}
+
 /// Verify a tracked work bar in a small crop. Coordinates are crop-relative.
 pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: IconMatch) -> bool {
     if matches!(
@@ -466,6 +477,7 @@ pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: 
             | IconKind::Manufacture
             | IconKind::ShopOrders
             | IconKind::GoTown
+            | IconKind::ManufactureExecute
     ) {
         return badges::verify(pixels, width, height, previous);
     }
@@ -678,7 +690,8 @@ pub fn classify_resource_at(
         | IconKind::Back
         | IconKind::Manufacture
         | IconKind::ShopOrders
-        | IconKind::GoTown => {
+        | IconKind::GoTown
+        | IconKind::ManufactureExecute => {
             return None;
         }
         IconKind::CollectResourcesExpanded => &TEMPLATES[1],
@@ -847,6 +860,7 @@ pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> 
         .into_iter()
         .chain(find_faction_icons(pixels, width, height))
         .chain(find_back_icons(pixels, width, height))
+        .chain(find_manufacture_execute_icons(pixels, width, height))
         .chain(find_manufacture_icons(pixels, width, height))
         .chain(find_shop_orders_icons(pixels, width, height))
         .chain(find_go_town_icons(pixels, width, height))
