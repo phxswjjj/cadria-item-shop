@@ -14,6 +14,7 @@ pub enum IconKind {
     Back,
     Manufacture,
     ShopOrders,
+    GoTown,
     RobotWorkBarEmpty,
     CollectResourcesExpanded,
     CollectResourcesClosed,
@@ -29,6 +30,7 @@ impl IconKind {
             Self::Back => "返回",
             Self::Manufacture => "製造",
             Self::ShopOrders => "商鋪訂單",
+            Self::GoTown => "GO城鎮",
             Self::RobotWorkBarEmpty => "機器人作業欄(空)",
             Self::CollectResourcesExpanded => "收資源(展開)",
             Self::CollectResourcesClosed => "收資源(關閉)",
@@ -448,6 +450,11 @@ pub fn find_shop_orders_icons(pixels: &[u8], width: usize, height: usize) -> Vec
     badges::find(pixels, width, height, IconKind::ShopOrders)
 }
 
+/// Find the town navigation button in a supplied frame or crop.
+pub fn find_go_town_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    badges::find(pixels, width, height, IconKind::GoTown)
+}
+
 /// Verify a tracked work bar in a small crop. Coordinates are crop-relative.
 pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: IconMatch) -> bool {
     if matches!(
@@ -458,6 +465,7 @@ pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: 
             | IconKind::Back
             | IconKind::Manufacture
             | IconKind::ShopOrders
+            | IconKind::GoTown
     ) {
         return badges::verify(pixels, width, height, previous);
     }
@@ -669,7 +677,8 @@ pub fn classify_resource_at(
         | IconKind::Faction
         | IconKind::Back
         | IconKind::Manufacture
-        | IconKind::ShopOrders => {
+        | IconKind::ShopOrders
+        | IconKind::GoTown => {
             return None;
         }
         IconKind::CollectResourcesExpanded => &TEMPLATES[1],
@@ -840,6 +849,7 @@ pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> 
         .chain(find_back_icons(pixels, width, height))
         .chain(find_manufacture_icons(pixels, width, height))
         .chain(find_shop_orders_icons(pixels, width, height))
+        .chain(find_go_town_icons(pixels, width, height))
     {
         if matches.len() >= 32 {
             break;

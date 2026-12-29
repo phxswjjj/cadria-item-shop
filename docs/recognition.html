@@ -145,7 +145,7 @@
             <path d="M1 98 H60 V139" stroke="#007d88" stroke-dasharray="5 3" fill="none"/>
             <text x="30" y="123" text-anchor="middle" font-size="13" fill="#123842" font-weight="700">左下</text>
           </svg>
-          <h3>返回</h3>
+          <h3>返回、GO城鎮</h3>
           <p>視窗左下方，寬 25%、高 30%，每邊至少 256 像素，最大不超過視窗。</p>
         </article>
       </div>
@@ -155,6 +155,14 @@
       <h2>圖片範本</h2>
       <p class="muted">點選圖片可開啟原始 PNG。程式內嵌對應的 BGRA 檔案進行比對。</p>
       <div class="grid cards">
+        <article>
+          <figure>
+            <div class="picture"><a href="../assets/go-town.png"><img src="../assets/go-town.png" alt="城鎮入口圖示"></a></div>
+            <h3>GO城鎮</h3>
+            <figcaption>112 × 121 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>左下方 25% 寬、30% 高，每邊至少 256 像素</dd><dt>特殊作法</dt><dd>與返回共用畫面擷取，分別比對圖樣及持續複查。</dd></dl>
+        </article>
         <article>
           <figure>
             <div class="picture"><a href="../assets/shop-orders.png"><img src="../assets/shop-orders.png" alt="商鋪訂單標題"></a></div>
@@ -262,7 +270,7 @@
             <tr><td>一般作業欄(空)</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>一般作業欄(完成)</td><td>100 ms</td><td>事件迴圈複查；另外記住最近使用的寬度</td></tr>
             <tr><td>機器人作業欄(空)、收取資源</td><td>500 ms</td><td>事件迴圈複查</td></tr>
-            <tr><td>返回、勢力</td><td>100 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>返回、GO城鎮、勢力</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>製造</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>商鋪訂單</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>收資源(展開／關閉)</td><td>100 ms</td><td>箭頭變化時重新分類；消失時隱藏，追蹤資料最多保留 2 秒</td></tr>

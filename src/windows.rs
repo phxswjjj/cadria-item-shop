@@ -3,8 +3,8 @@ use cadria_item_shop::recognition::{
     IconKind, IconMatch, classify_resource_at, completion_belongs_to_work_bar, find_back_icons,
     find_collect_resource_icons, find_completed_general_work_bar_icons,
     find_completed_general_work_bar_icons_at_width, find_empty_general_work_bar_icons,
-    find_faction_icons, find_manufacture_icons, find_resource_icons, find_robot_work_bar_icons,
-    find_shop_orders_icons, verify_work_bar_at,
+    find_faction_icons, find_go_town_icons, find_manufacture_icons, find_resource_icons,
+    find_robot_work_bar_icons, find_shop_orders_icons, verify_work_bar_at,
 };
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -887,6 +887,7 @@ enum ScanResult {
     Faction(u64, Vec<IconMatch>),
     Manufacture(u64, Vec<IconMatch>),
     ShopOrders(u64, Vec<IconMatch>),
+    GoTown(u64, Vec<IconMatch>),
 }
 
 fn same_resource_position(a: IconMatch, b: IconMatch) -> bool {
@@ -1006,6 +1007,20 @@ pub fn run(title: &str) -> io::Result<()> {
         while let Ok((generation, kind, offset_x, offset_y, pixels, width, height)) =
             receive_region_frames.recv()
         {
+            // The back and town buttons share the lower-left capture.
+            if kind == IconKind::Back {
+                let mut town = find_go_town_icons(&pixels, width, height);
+                for mark in &mut town {
+                    mark.x += offset_x;
+                    mark.y += offset_y;
+                }
+                if region_results
+                    .send(ScanResult::GoTown(generation, town))
+                    .is_err()
+                {
+                    break;
+                }
+            }
             let mut marks = match kind {
                 IconKind::Back => find_back_icons(&pixels, width, height),
                 IconKind::Faction => find_faction_icons(&pixels, width, height),
@@ -1130,6 +1145,7 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut faction_marks = Vec::new();
     let mut manufacture_marks = Vec::new();
     let mut shop_orders_marks = Vec::new();
+    let mut go_town_marks = Vec::new();
     let mut resource_tracks: Vec<ResourceTrack> = Vec::new();
     let mut general_pending = false;
     let mut completed_pending = false;
@@ -1181,6 +1197,7 @@ pub fn run(title: &str) -> io::Result<()> {
             faction_marks.clear();
             manufacture_marks.clear();
             shop_orders_marks.clear();
+            go_town_marks.clear();
             resource_tracks.clear();
             previous_bounds = bounds;
             last_general_scan = Instant::now() - GENERAL_SCAN_INTERVAL;
@@ -1241,6 +1258,11 @@ pub fn run(title: &str) -> io::Result<()> {
                         shop_orders_marks = found;
                     }
                 }
+                ScanResult::GoTown(result_generation, found) => {
+                    if result_generation == generation {
+                        go_town_marks = found;
+                    }
+                }
                 ScanResult::Resources(result_generation, found) => {
                     resource_pending = false;
                     if result_generation != generation {
@@ -1274,6 +1296,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 faction_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 manufacture_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 shop_orders_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                go_town_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 let mut visible_marks: Vec<_> = general_marks
                     .iter()
                     .copied()
@@ -1290,6 +1313,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 visible_marks.extend_from_slice(&faction_marks);
                 visible_marks.extend_from_slice(&manufacture_marks);
                 visible_marks.extend_from_slice(&shop_orders_marks);
+                visible_marks.extend_from_slice(&go_town_marks);
                 visible_marks.extend(
                     resource_tracks
                         .iter()
@@ -1349,6 +1373,7 @@ pub fn run(title: &str) -> io::Result<()> {
                             .is_ok();
                     } else {
                         back_marks.clear();
+                        go_town_marks.clear();
                     }
                 }
                 if !faction_pending && last_faction_scan.elapsed() >= FACTION_SCAN_INTERVAL {

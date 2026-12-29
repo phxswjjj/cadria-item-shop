@@ -50,6 +50,13 @@ const SHOP_ORDERS: Badge = Badge {
     pixels: include_bytes!("../../assets/shop-orders.bgra"),
     sizes: &[94, 110, 126, 142, 157, 176, 196, 224, 251, 283],
 };
+const GO_TOWN: Badge = Badge {
+    kind: IconKind::GoTown,
+    width: 112,
+    height: 121,
+    pixels: include_bytes!("../../assets/go-town.bgra"),
+    sizes: &[67, 79, 90, 101, 112, 125, 140, 157, 179, 202],
+};
 
 impl Badge {
     fn height(&self, width: usize) -> usize {
@@ -418,6 +425,7 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
         IconKind::Back => &BACK,
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
+        IconKind::GoTown => &GO_TOWN,
         _ => return Vec::new(),
     };
     find_badge(pixels, width, height, badge)
@@ -445,6 +453,7 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         IconKind::Back => &BACK,
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
+        IconKind::GoTown => &GO_TOWN,
         _ => return false,
     };
     let fine = probes(badge, previous.width, previous.height, 16, 8);
@@ -600,9 +609,10 @@ mod tests {
             (&BACK, [65, 90, 108, 135, 173]),
             (&MANUFACTURE, [95, 126, 158, 198, 253]),
             (&SHOP_ORDERS, [94, 126, 157, 196, 251]),
+            (&GO_TOWN, [67, 90, 112, 140, 179]),
         ] {
             for size in sizes {
-                let (width, height) = (300, 200);
+                let (width, height) = (300, 260);
                 let mut frame = vec![32; width * height * 4];
                 let expected = badge.mark(31, 17, size);
                 for y in 0..expected.height {
