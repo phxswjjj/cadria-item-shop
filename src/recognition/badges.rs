@@ -50,6 +50,13 @@ const CLOSE: Badge = Badge {
     pixels: include_bytes!("../../assets/close.bgra"),
     sizes: &[62, 73, 83, 94, 104, 116, 130, 146, 166, 187],
 };
+const RECONNECT: Badge = Badge {
+    kind: IconKind::Reconnect,
+    width: 195,
+    height: 89,
+    pixels: include_bytes!("../../assets/reconnect.bgra"),
+    sizes: &[117, 137, 156, 176, 195, 218, 244, 273, 312],
+};
 const MANUFACTURE: Badge = Badge {
     kind: IconKind::Manufacture,
     width: 158,
@@ -268,32 +275,38 @@ fn close_cross_similarity(
     200 * shared / (expected + actual).max(1)
 }
 
-fn leave_glyph_similarity(
+fn label_glyph_similarity(
     pixels: &[u8],
     stride: usize,
     x: usize,
     y: usize,
     w: usize,
     h: usize,
+    badge: &Badge,
 ) -> u32 {
     let mut expected = [0u32; 2];
     let mut actual = 0u32;
     let mut shared = [0u32; 2];
-    for py in 18 * h / LEAVE.height..65 * h / LEAVE.height {
-        for px in 58 * w / LEAVE.width..134 * w / LEAVE.width {
+    let (left, top, right, bottom) = if badge.kind == IconKind::Leave {
+        (58, 18, 134, 65)
+    } else {
+        (55, 20, 140, 70)
+    };
+    for py in top * h / badge.height..bottom * h / badge.height {
+        for px in left * w / badge.width..right * w / badge.width {
             let target = ((y + py) * stride + x + px) * 4;
             let b = is_label_white(&pixels[target..target + 3]);
             actual += u32::from(b);
             let positions = [
-                (px * LEAVE.width / w, py * LEAVE.height / h),
+                (px * badge.width / w, py * badge.height / h),
                 (
-                    (px * (LEAVE.width - 1) + (w - 1) / 2) / (w - 1),
-                    (py * (LEAVE.height - 1) + (h - 1) / 2) / (h - 1),
+                    (px * (badge.width - 1) + (w - 1) / 2) / (w - 1),
+                    (py * (badge.height - 1) + (h - 1) / 2) / (h - 1),
                 ),
             ];
             for (i, (sx, sy)) in positions.into_iter().enumerate() {
-                let source = (sy * LEAVE.width + sx) * 4;
-                let a = is_label_white(&LEAVE.pixels[source..source + 3]);
+                let source = (sy * badge.width + sx) * 4;
+                let a = is_label_white(&badge.pixels[source..source + 3]);
                 expected[i] += u32::from(a);
                 shared[i] += u32::from(a && b);
             }
@@ -453,8 +466,8 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
                             || !has_diamond(pixels, width, xx, yy, w, rh))
                         && (badge.kind != IconKind::Close
                             || close_cross_similarity(pixels, width, xx, yy, w, rh) >= 70)
-                        && (badge.kind != IconKind::Leave
-                            || leave_glyph_similarity(pixels, width, xx, yy, w, rh) >= 70)
+                        && (!matches!(badge.kind, IconKind::Leave | IconKind::Reconnect)
+                            || label_glyph_similarity(pixels, width, xx, yy, w, rh, badge) >= 70)
                     {
                         best = Some((error, xx, yy, w));
                     }
@@ -589,6 +602,7 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
         IconKind::GeneralManufacture => &GENERAL_MANUFACTURE,
         IconKind::Back => &BACK,
         IconKind::Close => &CLOSE,
+        IconKind::Reconnect => &RECONNECT,
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
@@ -622,6 +636,7 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         IconKind::GeneralManufacture => &GENERAL_MANUFACTURE,
         IconKind::Back => &BACK,
         IconKind::Close => &CLOSE,
+        IconKind::Reconnect => &RECONNECT,
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
@@ -660,9 +675,16 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
                 && diamond_text
                     .as_ref()
                     .is_none_or(|text| score(pixels, width, x, y, text, 24) != u32::MAX)
-                && (previous.kind != IconKind::Leave
-                    || leave_glyph_similarity(pixels, width, x, y, previous.width, previous.height)
-                        >= 70)
+                && (!matches!(previous.kind, IconKind::Leave | IconKind::Reconnect)
+                    || label_glyph_similarity(
+                        pixels,
+                        width,
+                        x,
+                        y,
+                        previous.width,
+                        previous.height,
+                        badge,
+                    ) >= 70)
             {
                 return true;
             }
@@ -744,6 +766,48 @@ mod tests {
         assert!(!verify(&without_cross, 104, 106, found[0]));
         assert!(find(&without_cross, 104, 106, IconKind::Close).is_empty());
         assert!(find(BACK.pixels, 108, 106, IconKind::Close).is_empty());
+    }
+
+    #[test]
+    fn reconnect_requires_its_text() {
+        let found = find(RECONNECT.pixels, 195, 89, IconKind::Reconnect);
+        assert_eq!(found, vec![RECONNECT.mark(0, 0, 195)]);
+        assert!(verify(RECONNECT.pixels, 195, 89, found[0]));
+        let mut blank = RECONNECT.pixels.to_vec();
+        for y in 20..70 {
+            for x in 55..140 {
+                let dest = (y * 195 + x) * 4;
+                let source = (y * 195 + 150) * 4;
+                blank.copy_within(source..source + 4, dest);
+            }
+        }
+        assert!(!verify(&blank, 195, 89, found[0]));
+        assert!(find(&blank, 195, 89, IconKind::Reconnect).is_empty());
+    }
+
+    #[test]
+    fn reconnect_survives_resizing() {
+        for w in [137, 176, 218, 244] {
+            let h = RECONNECT.height(w);
+            let (width, height) = (330, 160);
+            let mut frame = vec![32; width * height * 4];
+            for y in 0..h {
+                for x in 0..w {
+                    let src = ((y * RECONNECT.height / h) * RECONNECT.width
+                        + x * RECONNECT.width / w)
+                        * 4;
+                    let dst = ((y + 15) * width + x + 20) * 4;
+                    frame[dst..dst + 4].copy_from_slice(&RECONNECT.pixels[src..src + 4]);
+                }
+            }
+            let found = find(&frame, width, height, IconKind::Reconnect);
+            assert!(
+                found.iter().any(|m| m.x.abs_diff(20) <= 3
+                    && m.y.abs_diff(15) <= 3
+                    && m.width.abs_diff(w) <= 6),
+                "width={w}: {found:?}"
+            );
+        }
     }
 
     #[test]
@@ -834,7 +898,7 @@ mod tests {
                     }
                 }
             }
-            let score = leave_glyph_similarity(&scaled, w, 0, 0, w, h);
+            let score = label_glyph_similarity(&scaled, w, 0, 0, w, h, &LEAVE);
             assert!(score >= 70, "width={w} score={score}");
             assert!(verify(&scaled, w, h, LEAVE.mark(0, 0, w)));
         }
