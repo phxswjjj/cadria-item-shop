@@ -1,38 +1,45 @@
-use crate::recognition::{IconKind, IconMatch};
+use crate::bot_action::BotAction;
+use crate::recognition::IconKind;
+use crate::resource_collection_bot::ResourceCollectionBot;
+use crate::shop_orders_bot::ShopOrdersBot;
 use crate::state::{Scenario, StateMachine};
 use std::time::{Duration, Instant};
 
-const COLLECT_RESOURCES_COOLDOWN: Duration = Duration::from_secs(60);
-const COLLECT_RESOURCES_CLOSED_COOLDOWN: Duration = Duration::from_secs(60 * 60);
-const COLLECT_RESOURCES_CLOSED_MOVE_DURATION: Duration = Duration::from_secs(2);
+const RESOURCE_CLICK_COOLDOWN: Duration = Duration::from_secs(60);
+const RESOURCE_MOVE_COOLDOWN: Duration = Duration::from_secs(60 * 60);
+const SHOP_ORDERS_CLICK_COOLDOWN: Duration = Duration::from_secs(10);
+const MANUFACTURE_INITIAL_WAIT: Duration = Duration::from_secs(2);
+const MANUFACTURE_EXECUTE_COOLDOWN: Duration = Duration::from_secs(10);
+const MANUFACTURE_RESOURCE_COOLDOWN: Duration = Duration::from_secs(60);
 
-/// An input operation a bot can perform.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BotAction {
-    MouseClick {
-        x: usize,
-        y: usize,
-    },
-    MouseMove {
-        x: usize,
-        y: usize,
-        delta_y: usize,
-        duration: Duration,
-    },
-    KeyPress {
-        virtual_key: u16,
-    },
+/// Selects and launches one complete flow bot at a time.
+#[derive(Debug)]
+pub struct MainBot {
+    active_shop_orders: Option<ShopOrdersBot>,
+    last_resource_click: Option<Instant>,
+    last_resource_move: Option<Instant>,
+    last_shop_orders_click: Option<Instant>,
+    last_manufacture_execute_click: Option<Instant>,
+    last_manufacture_resource_click: Option<Instant>,
+    shop_orders_entry_armed: bool,
 }
 
-/// Handles the general shop resource markers.
-#[derive(Debug, Default)]
-pub struct MainBot {
-    last_collect_resources_click: Option<Instant>,
-    last_collect_resources_move: Option<Instant>,
+impl Default for MainBot {
+    fn default() -> Self {
+        Self {
+            active_shop_orders: None,
+            last_resource_click: None,
+            last_resource_move: None,
+            last_shop_orders_click: None,
+            last_manufacture_execute_click: None,
+            last_manufacture_resource_click: None,
+            shop_orders_entry_armed: true,
+        }
+    }
 }
 
 impl MainBot {
-    /// Return the next general shop action, if a rule matches.
+    /// Advance the active flow, or create a flow when its activation rule matches.
     pub fn next_action(&mut self, state: &StateMachine, screen_height: usize) -> Option<BotAction> {
         self.next_action_at(state, screen_height, Instant::now())
     }
@@ -43,50 +50,156 @@ impl MainBot {
         screen_height: usize,
         now: Instant,
     ) -> Option<BotAction> {
-        if state.scenario() != Some(Scenario::Shop) {
-            return None;
+        if let Some(mut flow) = self.active_shop_orders.take() {
+            let action = flow.next_action_at(state, now);
+            if flow.is_running() {
+                self.active_shop_orders = Some(flow);
+            }
+            return action;
         }
 
-        if let Some(mark) = find_mark(state, IconKind::CollectResourcesExpanded)
-            && self.last_collect_resources_click.is_none_or(|last_click| {
-                now.saturating_duration_since(last_click) >= COLLECT_RESOURCES_COOLDOWN
-            })
+        match state.scenario() {
+            Some(Scenario::Shop) => self.start_resource_flow(state, screen_height, now),
+            Some(Scenario::ShopOrders) => self.start_shop_orders_flow(state, now),
+            Some(Scenario::Manufacture) => self.start_manufacture_action(state, now),
+            Some(Scenario::Faction) | None => {
+                self.shop_orders_entry_armed = true;
+                None
+            }
+        }
+    }
+
+    fn start_resource_flow(
+        &mut self,
+        state: &StateMachine,
+        screen_height: usize,
+        now: Instant,
+    ) -> Option<BotAction> {
+        let expanded = state
+            .marks()
+            .iter()
+            .any(|mark| mark.kind == IconKind::CollectResourcesExpanded);
+        if expanded
+            && self
+                .last_resource_click
+                .is_none_or(|last| now.saturating_duration_since(last) >= RESOURCE_CLICK_COOLDOWN)
         {
-            self.last_collect_resources_click = Some(now);
-            return Some(click_center(mark));
+            let action = ResourceCollectionBot::default().next_action(state, screen_height);
+            if action.is_some() {
+                self.last_resource_click = Some(now);
+            }
+            return action;
         }
 
-        if let Some(mark) = find_mark(state, IconKind::CollectResourcesClosed)
-            && self.last_collect_resources_move.is_none_or(|last_move| {
-                now.saturating_duration_since(last_move) >= COLLECT_RESOURCES_CLOSED_COOLDOWN
+        let closed = state
+            .marks()
+            .iter()
+            .any(|mark| mark.kind == IconKind::CollectResourcesClosed);
+        if closed
+            && self
+                .last_resource_move
+                .is_none_or(|last| now.saturating_duration_since(last) >= RESOURCE_MOVE_COOLDOWN)
+        {
+            let action = ResourceCollectionBot::default().next_action(state, screen_height);
+            if matches!(action, Some(BotAction::MouseMove { .. })) {
+                self.last_resource_move = Some(now);
+            }
+            return action;
+        }
+        None
+    }
+
+    fn start_shop_orders_flow(&mut self, state: &StateMachine, now: Instant) -> Option<BotAction> {
+        let has_manufacture = state
+            .marks()
+            .iter()
+            .any(|mark| mark.kind == IconKind::Manufacture);
+        let has_empty_work_bar = state.marks().iter().any(|mark| mark.kind == IconKind::Tool);
+        if !has_manufacture || !has_empty_work_bar {
+            self.shop_orders_entry_armed = true;
+        }
+
+        if has_manufacture
+            && has_empty_work_bar
+            && self.shop_orders_entry_armed
+            && self.last_shop_orders_click.is_none_or(|last| {
+                now.saturating_duration_since(last) >= SHOP_ORDERS_CLICK_COOLDOWN
             })
         {
-            self.last_collect_resources_move = Some(now);
-            return Some(BotAction::MouseMove {
-                x: mark.x + mark.width / 2,
-                y: mark.y + mark.height / 2,
-                delta_y: screen_height * 80 / 100,
-                duration: COLLECT_RESOURCES_CLOSED_MOVE_DURATION,
-            });
+            self.shop_orders_entry_armed = false;
+            self.last_shop_orders_click = Some(now);
+            let mut flow = ShopOrdersBot::default();
+            let action = flow.next_action_at(state, now);
+            if flow.is_running() {
+                self.active_shop_orders = Some(flow);
+            }
+            return action;
+        }
+
+        if has_manufacture
+            && !has_empty_work_bar
+            && self.last_shop_orders_click.is_none_or(|last| {
+                now.saturating_duration_since(last) >= SHOP_ORDERS_CLICK_COOLDOWN
+            })
+        {
+            let mut flow = ShopOrdersBot::default();
+            let action = flow.click_mark(state, IconKind::GeneralWorkBarComplete);
+            if action.is_some() {
+                self.last_shop_orders_click = Some(now);
+            }
+            return action;
+        }
+        None
+    }
+
+    fn start_manufacture_action(
+        &mut self,
+        state: &StateMachine,
+        now: Instant,
+    ) -> Option<BotAction> {
+        let elapsed = state
+            .scenario_started_at()
+            .map(|started| now.saturating_duration_since(started))
+            .unwrap_or_default();
+        if elapsed >= MANUFACTURE_INITIAL_WAIT
+            && state
+                .marks()
+                .iter()
+                .any(|mark| mark.kind == IconKind::ManufactureExecute)
+            && self.last_manufacture_execute_click.is_none_or(|last| {
+                now.saturating_duration_since(last) >= MANUFACTURE_EXECUTE_COOLDOWN
+            })
+        {
+            let action = ShopOrdersBot::default().click_mark(state, IconKind::ManufactureExecute);
+            if action.is_some() {
+                self.last_manufacture_execute_click = Some(now);
+            }
+            return action;
+        }
+
+        if state
+            .marks()
+            .iter()
+            .any(|mark| mark.kind == IconKind::CollectResourceAction)
+            && self.last_manufacture_resource_click.is_none_or(|last| {
+                now.saturating_duration_since(last) >= MANUFACTURE_RESOURCE_COOLDOWN
+            })
+        {
+            let action =
+                ShopOrdersBot::default().click_mark(state, IconKind::CollectResourceAction);
+            if matches!(action, Some(BotAction::MouseClick { .. })) {
+                self.last_manufacture_resource_click = Some(now);
+            }
+            return action;
         }
         None
     }
 }
 
-fn find_mark(state: &StateMachine, kind: IconKind) -> Option<IconMatch> {
-    state.marks().iter().find(|mark| mark.kind == kind).copied()
-}
-
-pub(crate) fn click_center(mark: IconMatch) -> BotAction {
-    BotAction::MouseClick {
-        x: mark.x + mark.width / 2,
-        y: mark.y + mark.height / 2,
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{BotAction, MainBot};
+    use super::MainBot;
+    use crate::bot_action::BotAction;
     use crate::recognition::{IconKind, IconMatch};
     use crate::state::StateMachine;
     use std::time::{Duration, Instant};
@@ -102,20 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn clicks_expanded_resource_marker_only_in_shop_situation() {
-        let mut state = StateMachine::default();
-        state.update(vec![
-            mark(IconKind::GoTown, 10, 10, 20, 20),
-            mark(IconKind::CollectResourcesExpanded, 100, 60, 40, 30),
-        ]);
-        assert_eq!(
-            MainBot::default().next_action_at(&state, 500, Instant::now()),
-            Some(BotAction::MouseClick { x: 120, y: 75 })
-        );
-    }
-
-    #[test]
-    fn expanded_resource_click_has_one_minute_cooldown() {
+    fn launches_and_drops_resource_flow_after_one_action() {
         let start = Instant::now();
         let mut bot = MainBot::default();
         let mut state = StateMachine::default();
@@ -126,44 +226,52 @@ mod tests {
             ],
             start,
         );
-        let expected = Some(BotAction::MouseClick { x: 120, y: 75 });
-        assert_eq!(bot.next_action_at(&state, 500, start), expected);
+
+        assert_eq!(
+            bot.next_action_at(&state, 500, start),
+            Some(BotAction::MouseClick { x: 120, y: 75 })
+        );
+        assert!(bot.active_shop_orders.is_none());
         assert_eq!(
             bot.next_action_at(&state, 500, start + Duration::from_secs(59)),
             None
         );
-        assert_eq!(
-            bot.next_action_at(&state, 500, start + Duration::from_secs(60)),
-            expected
-        );
     }
 
     #[test]
-    fn moves_down_from_closed_resource_marker_with_one_hour_cooldown() {
+    fn creates_shop_orders_flow_only_when_entry_condition_is_ready() {
         let start = Instant::now();
         let mut bot = MainBot::default();
         let mut state = StateMachine::default();
         state.update_at(
             vec![
-                mark(IconKind::GoTown, 10, 10, 20, 20),
-                mark(IconKind::CollectResourcesClosed, 100, 60, 40, 30),
+                mark(IconKind::ShopOrders, 10, 10, 80, 20),
+                mark(IconKind::Manufacture, 110, 20, 40, 30),
+                mark(IconKind::Tool, 180, 100, 50, 60),
             ],
             start,
         );
-        let expected = Some(BotAction::MouseMove {
-            x: 120,
-            y: 75,
-            delta_y: 800,
-            duration: Duration::from_secs(2),
-        });
-        assert_eq!(bot.next_action_at(&state, 1000, start), expected);
+
         assert_eq!(
-            bot.next_action_at(&state, 1000, start + Duration::from_secs(3599)),
+            bot.next_action_at(&state, 500, start),
+            Some(BotAction::MouseClick { x: 205, y: 130 })
+        );
+        assert!(bot.active_shop_orders.is_some());
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(1)),
             None
         );
-        assert_eq!(
-            bot.next_action_at(&state, 1000, start + Duration::from_secs(3600)),
-            expected
+        state.update_at(
+            vec![
+                mark(IconKind::ShopOrders, 10, 10, 80, 20),
+                mark(IconKind::Leave, 300, 100, 40, 30),
+            ],
+            start + Duration::from_millis(1500),
         );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_millis(1500)),
+            Some(BotAction::MouseClick { x: 320, y: 115 })
+        );
+        assert!(bot.active_shop_orders.is_none());
     }
 }

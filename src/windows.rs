@@ -1,5 +1,6 @@
 use cadria_item_shop::RuntimeState;
-use cadria_item_shop::main_bot::{BotAction, MainBot};
+use cadria_item_shop::bot_action::BotAction;
+use cadria_item_shop::main_bot::MainBot;
 use cadria_item_shop::recognition::{
     IconKind, IconMatch, classify_resource_at, completion_belongs_to_work_bar, find_back_icons,
     find_collect_resource_icons, find_completed_general_work_bar_icons,
@@ -8,7 +9,6 @@ use cadria_item_shop::recognition::{
     find_manufacture_icons, find_resource_icons, find_robot_work_bar_icons, find_shop_orders_icons,
     verify_work_bar_at,
 };
-use cadria_item_shop::shop_orders_bot::ShopOrdersBot;
 use cadria_item_shop::state::StateMachine;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -1047,7 +1047,6 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut overlay = Overlay::new()?;
     let mut state_machine = StateMachine::default();
     let mut main_bot = MainBot::default();
-    let mut shop_orders_bot = ShopOrdersBot::default();
     let title = title.to_lowercase();
     let mut state = RuntimeState::Running;
     let (general_frames, receive_general_frames) =
@@ -1435,9 +1434,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 );
                 state_machine.update(visible_marks);
                 let screen_height = (bounds.bottom - bounds.top).max(0) as usize;
-                let action = shop_orders_bot
-                    .next_action(&state_machine)
-                    .or_else(|| main_bot.next_action(&state_machine, screen_height));
+                let action = main_bot.next_action(&state_machine, screen_height);
                 if let Some(action) = action {
                     execute_bot_action(action, bounds)?;
                 }

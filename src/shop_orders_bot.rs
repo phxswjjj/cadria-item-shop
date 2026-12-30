@@ -1,4 +1,4 @@
-use crate::main_bot::{BotAction, click_center};
+use crate::bot_action::{BotAction, click_center};
 use crate::recognition::{IconKind, IconMatch};
 use crate::state::{Scenario, StateMachine};
 use std::time::{Duration, Instant};
@@ -46,7 +46,11 @@ impl ShopOrdersBot {
         self.next_action_at(state, Instant::now())
     }
 
-    fn next_action_at(&mut self, state: &StateMachine, now: Instant) -> Option<BotAction> {
+    pub(crate) fn next_action_at(
+        &mut self,
+        state: &StateMachine,
+        now: Instant,
+    ) -> Option<BotAction> {
         if self.manufacture_stage.is_some()
             && !matches!(
                 state.scenario(),
@@ -68,6 +72,14 @@ impl ShopOrdersBot {
                 None
             }
         }
+    }
+
+    pub(crate) fn is_running(&self) -> bool {
+        self.manufacture_stage.is_some()
+    }
+
+    pub(crate) fn click_mark(&mut self, state: &StateMachine, kind: IconKind) -> Option<BotAction> {
+        find_mark(state, kind).map(click_center)
     }
 
     fn shop_orders_action(&mut self, state: &StateMachine, now: Instant) -> Option<BotAction> {
@@ -198,7 +210,7 @@ fn find_mark(state: &StateMachine, kind: IconKind) -> Option<IconMatch> {
 #[cfg(test)]
 mod tests {
     use super::ShopOrdersBot;
-    use crate::main_bot::BotAction;
+    use crate::bot_action::BotAction;
     use crate::recognition::{IconKind, IconMatch};
     use crate::state::{Scenario, StateMachine};
     use std::time::{Duration, Instant};

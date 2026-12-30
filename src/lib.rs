@@ -1,5 +1,7 @@
+pub mod bot_action;
 pub mod main_bot;
 pub mod recognition;
+pub mod resource_collection_bot;
 pub mod shop_orders_bot;
 pub mod state;
 

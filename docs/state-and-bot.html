@@ -77,7 +77,7 @@
         </article>
         <article>
           <h3>MainBot</h3>
-          <p><code>MainBot</code> 只處理一般店舖資源標示。商舖訂單與製造流程由獨立的 <code>ShopOrdersBot</code> 負責，兩者產生的輸入都交由 Windows 執行器送出。</p>
+          <p><code>MainBot</code> 依目前唯一情境決定何時建立並執行完整流程 Bot。一般資源收取交給 <code>ResourceCollectionBot</code>，商舖訂單與製造交給 <code>ShopOrdersBot</code>。</p>
         </article>
       </div>
     </section>
@@ -156,12 +156,13 @@
         <ul>
           <li>每項操作各自計算冷卻時間，執行其中一項不會延後其他操作。</li>
           <li>冷卻從對應 Bot 產生操作時開始計算，標示短暫消失不會重設冷卻。</li>
+          <li>MainBot 只在條件成立時建立流程 Bot。單次操作完成後立即丟棄流程 Bot，多步驟的 ShopOrdersBot 則在流程結束時丟棄。</li>
           <li>MainBot 與 ShopOrdersBot 在遊戲視窗位於前景且程式處於執行狀態時檢查規則。</li>
           <li>冷卻狀態只存在於程式執行期間，重新啟動後會重新計時。</li>
         </ul>
       </article>
     </section>
-    <footer>相關程式位於 <code>src/state.rs</code>、<code>src/main_bot.rs</code>、<code>src/shop_orders_bot.rs</code> 與 <code>src/windows.rs</code>。</footer>
+    <footer>相關程式位於 <code>src/state.rs</code>、<code>src/main_bot.rs</code>、<code>src/resource_collection_bot.rs</code>、<code>src/shop_orders_bot.rs</code>、<code>src/bot_action.rs</code> 與 <code>src/windows.rs</code>。</footer>
   </main>
 </body>
 </html>
