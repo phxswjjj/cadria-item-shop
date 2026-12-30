@@ -27,6 +27,13 @@ pub struct MainBot {
     shop_orders_entry_armed: bool,
 }
 
+/// An action paired with the flow bot that requested it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BotCommand {
+    pub source: &'static str,
+    pub action: BotAction,
+}
+
 impl Default for MainBot {
     fn default() -> Self {
         Self {
@@ -51,6 +58,43 @@ impl MainBot {
     /// Advance the active flow, or create a flow when its activation rule matches.
     pub fn next_action(&mut self, state: &StateMachine, screen_height: usize) -> Option<BotAction> {
         self.next_action_at(state, screen_height, Instant::now())
+    }
+
+    /// Advance the bot and retain the name of the bot responsible for its action.
+    pub fn next_command(
+        &mut self,
+        state: &StateMachine,
+        screen_height: usize,
+    ) -> Option<BotCommand> {
+        let source = if self.active_shop_orders.is_some() {
+            "ShopOrdersBot"
+        } else {
+            match state.scenario() {
+                Some(Scenario::Shop) => "ResourceCollectionBot",
+                Some(Scenario::ShopOrders)
+                    if state
+                        .marks()
+                        .iter()
+                        .any(|mark| mark.kind == IconKind::WorkBarEmpty)
+                        && self.shop_orders_entry_armed
+                        && self.last_manufacture_flow_completed.is_none_or(|last| {
+                            Instant::now().saturating_duration_since(last)
+                                >= MANUFACTURE_FLOW_COOLDOWN
+                        })
+                        && self.last_shop_orders_click.is_none_or(|last| {
+                            Instant::now().saturating_duration_since(last)
+                                >= SHOP_ORDERS_CLICK_COOLDOWN
+                        }) =>
+                {
+                    "ShopOrdersBot"
+                }
+                Some(Scenario::ShopOrders) => "ShopOrdersCompleteBot",
+                Some(Scenario::Manufacture) => "ShopOrdersBot",
+                _ => return None,
+            }
+        };
+        self.next_action(state, screen_height)
+            .map(|action| BotCommand { source, action })
     }
 
     fn next_action_at(

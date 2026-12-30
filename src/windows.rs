@@ -1,5 +1,6 @@
 use cadria_item_shop::RuntimeState;
 use cadria_item_shop::bot_action::BotAction;
+use cadria_item_shop::log_service;
 use cadria_item_shop::main_bot::MainBot;
 use cadria_item_shop::recognition::{
     IconKind, IconMatch, classify_resource_at, completion_belongs_to_work_bar, find_back_icons,
@@ -405,7 +406,8 @@ fn measure_label(window: Handle, label: &str) -> Size {
     }
 }
 
-fn execute_bot_action(action: BotAction, bounds: Rect) -> io::Result<()> {
+fn execute_bot_action(source: &str, action: BotAction, bounds: Rect) -> io::Result<()> {
+    log_service::record_bot_action(source, action);
     match action {
         BotAction::MouseClick { x, y } => unsafe {
             let screen_x = bounds.left.saturating_add(x as i32);
@@ -1110,6 +1112,8 @@ impl ResourceTrack {
 }
 
 pub fn run(title: &str) -> io::Result<()> {
+    log_service::initialize();
+    tracing::info!("application started");
     unsafe { SetProcessDpiAwarenessContext(-4isize as Handle) };
     CAPS_ON.store(
         unsafe { GetKeyState(VK_CAPITAL) } & 1 != 0,
@@ -1603,9 +1607,9 @@ pub fn run(title: &str) -> io::Result<()> {
                 );
                 state_machine.update(visible_marks);
                 let screen_height = (bounds.bottom - bounds.top).max(0) as usize;
-                let action = main_bot.next_action(&state_machine, screen_height);
-                if let Some(action) = action {
-                    execute_bot_action(action, bounds)?;
+                let command = main_bot.next_command(&state_machine, screen_height);
+                if let Some(command) = command {
+                    execute_bot_action(command.source, command.action, bounds)?;
                 }
                 let status_label = if state_machine.scenario() == Some(Scenario::GeneralManufacture)
                 {

@@ -1,4 +1,5 @@
 pub mod bot_action;
+pub mod log_service;
 pub mod main_bot;
 pub mod recognition;
 pub mod resource_collection_bot;
