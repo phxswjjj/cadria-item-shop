@@ -51,15 +51,6 @@ impl ShopOrdersBot {
         state: &StateMachine,
         now: Instant,
     ) -> Option<BotAction> {
-        if self.manufacture_stage.is_some()
-            && !matches!(
-                state.scenario(),
-                Some(Scenario::ShopOrders | Scenario::Manufacture)
-            )
-        {
-            self.manufacture_stage = None;
-            self.manufacture_entry_armed = true;
-        }
         if let Some(stage) = self.manufacture_stage {
             return self.advance_manufacture(state, stage, now);
         }
@@ -299,6 +290,46 @@ mod tests {
         assert_eq!(
             bot.next_action_at(&state, start + Duration::from_secs(1)),
             None
+        );
+    }
+
+    #[test]
+    fn continues_running_when_scenario_marker_disappears_after_entry_click() {
+        let start = Instant::now();
+        let mut bot = ShopOrdersBot::default();
+        let mut state = StateMachine::default();
+        state.update_at(
+            vec![
+                mark(IconKind::ShopOrders, 10, 10, 80, 20),
+                mark(IconKind::Manufacture, 110, 20, 40, 30),
+                mark(IconKind::Tool, 180, 100, 50, 60),
+            ],
+            start,
+        );
+        assert_eq!(
+            bot.next_action_at(&state, start),
+            Some(BotAction::MouseClick { x: 130, y: 35 })
+        );
+
+        state.update_at(
+            vec![mark(IconKind::ManufactureExecute, 300, 100, 40, 30)],
+            start + Duration::from_millis(500),
+        );
+        assert_eq!(state.scenario(), None);
+        assert_eq!(
+            bot.next_action_at(&state, start + Duration::from_millis(500)),
+            None
+        );
+        assert!(bot.is_running());
+
+        state.update_at(
+            vec![mark(IconKind::CollectResourceAction, 200, 80, 30, 30)],
+            start + Duration::from_secs(1),
+        );
+        assert_eq!(state.scenario(), None);
+        assert_eq!(
+            bot.next_action_at(&state, start + Duration::from_secs(1)),
+            Some(BotAction::MouseClick { x: 215, y: 95 })
         );
     }
 

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 const RESOURCE_CLICK_COOLDOWN: Duration = Duration::from_secs(60);
 const RESOURCE_MOVE_COOLDOWN: Duration = Duration::from_secs(60 * 60);
 const SHOP_ORDERS_CLICK_COOLDOWN: Duration = Duration::from_secs(10);
+const MANUFACTURE_CLICK_COOLDOWN: Duration = Duration::from_secs(60);
 const MANUFACTURE_INITIAL_WAIT: Duration = Duration::from_secs(2);
 const MANUFACTURE_EXECUTE_COOLDOWN: Duration = Duration::from_secs(10);
 const MANUFACTURE_RESOURCE_COOLDOWN: Duration = Duration::from_secs(60);
@@ -19,6 +20,7 @@ pub struct MainBot {
     last_resource_click: Option<Instant>,
     last_resource_move: Option<Instant>,
     last_shop_orders_click: Option<Instant>,
+    last_manufacture_click: Option<Instant>,
     last_manufacture_execute_click: Option<Instant>,
     last_manufacture_resource_click: Option<Instant>,
     shop_orders_entry_armed: bool,
@@ -31,6 +33,7 @@ impl Default for MainBot {
             last_resource_click: None,
             last_resource_move: None,
             last_shop_orders_click: None,
+            last_manufacture_click: None,
             last_manufacture_execute_click: None,
             last_manufacture_resource_click: None,
             shop_orders_entry_armed: true,
@@ -39,6 +42,11 @@ impl Default for MainBot {
 }
 
 impl MainBot {
+    /// Return the name of the currently retained flow bot, if one is running.
+    pub fn active_bot_name(&self) -> Option<&'static str> {
+        self.active_shop_orders.as_ref().map(|_| "ShopOrdersBot")
+    }
+
     /// Advance the active flow, or create a flow when its activation rule matches.
     pub fn next_action(&mut self, state: &StateMachine, screen_height: usize) -> Option<BotAction> {
         self.next_action_at(state, screen_height, Instant::now())
@@ -122,6 +130,9 @@ impl MainBot {
         if has_manufacture
             && has_empty_work_bar
             && self.shop_orders_entry_armed
+            && self.last_manufacture_click.is_none_or(|last| {
+                now.saturating_duration_since(last) >= MANUFACTURE_CLICK_COOLDOWN
+            })
             && self.last_shop_orders_click.is_none_or(|last| {
                 now.saturating_duration_since(last) >= SHOP_ORDERS_CLICK_COOLDOWN
             })
@@ -130,6 +141,9 @@ impl MainBot {
             self.last_shop_orders_click = Some(now);
             let mut flow = ShopOrdersBot::default();
             let action = flow.next_action_at(state, now);
+            if matches!(action, Some(BotAction::MouseClick { .. })) {
+                self.last_manufacture_click = Some(now);
+            }
             if flow.is_running() {
                 self.active_shop_orders = Some(flow);
             }
@@ -257,6 +271,7 @@ mod tests {
             Some(BotAction::MouseClick { x: 130, y: 35 })
         );
         assert!(bot.active_shop_orders.is_some());
+        assert_eq!(bot.active_bot_name(), Some("ShopOrdersBot"));
         assert_eq!(
             bot.next_action_at(&state, 500, start + Duration::from_secs(1)),
             None
@@ -273,5 +288,51 @@ mod tests {
             Some(BotAction::MouseClick { x: 320, y: 115 })
         );
         assert!(bot.active_shop_orders.is_none());
+        assert_eq!(bot.active_bot_name(), None);
+    }
+
+    #[test]
+    fn manufacture_marker_cooldown_starts_when_the_first_step_clicks_it() {
+        let start = Instant::now();
+        let mut bot = MainBot::default();
+        let mut state = StateMachine::default();
+        let entry_markers = vec![
+            mark(IconKind::ShopOrders, 10, 10, 80, 20),
+            mark(IconKind::Manufacture, 110, 20, 40, 30),
+            mark(IconKind::Tool, 180, 100, 50, 60),
+        ];
+        state.update_at(entry_markers.clone(), start);
+        let first_step = Some(BotAction::MouseClick { x: 130, y: 35 });
+        assert_eq!(bot.next_action_at(&state, 500, start), first_step);
+
+        state.update_at(
+            vec![
+                mark(IconKind::ShopOrders, 10, 10, 80, 20),
+                mark(IconKind::Manufacture, 110, 20, 40, 30),
+            ],
+            start + Duration::from_secs(3),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(3)),
+            None
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_millis(3100)),
+            None
+        );
+
+        state.update_at(entry_markers, start + Duration::from_secs(4));
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(4)),
+            None
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(59)),
+            None
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(60)),
+            first_step
+        );
     }
 }

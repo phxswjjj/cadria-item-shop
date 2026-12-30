@@ -377,7 +377,7 @@ struct Overlay {
     class_name: Vec<u16>,
     bounds: Option<Rect>,
     marks: Vec<IconMatch>,
-    scenario: Option<Scenario>,
+    status_label: &'static str,
 }
 
 fn measure_label(window: Handle, label: &str) -> Size {
@@ -544,7 +544,7 @@ impl Overlay {
                 class_name,
                 bounds: None,
                 marks: Vec::new(),
-                scenario: None,
+                status_label: "",
             };
             if SetLayeredWindowAttributes(window, 0, 255, 2) == 0 {
                 return Err(io::Error::last_os_error());
@@ -557,9 +557,9 @@ impl Overlay {
         &mut self,
         bounds: Rect,
         marks: &[IconMatch],
-        scenario: Option<Scenario>,
+        status_label: &'static str,
     ) -> io::Result<()> {
-        if self.bounds == Some(bounds) && self.marks == marks && self.scenario == scenario {
+        if self.bounds == Some(bounds) && self.marks == marks && self.status_label == status_label {
             return Ok(());
         }
         let width = bounds.right - bounds.left + BORDER * 2;
@@ -608,9 +608,8 @@ impl Overlay {
                     (label_rect(mark, width, height, &size), label)
                 })
                 .collect();
-            let scenario_text = scenario_label(scenario);
-            let scenario_size = measure_label(self.window, scenario_text);
-            labels.push((scenario_label_rect(width, &scenario_size), scenario_text));
+            let status_size = measure_label(self.window, status_label);
+            labels.push((scenario_label_rect(width, &status_size), status_label));
             for mark in marks {
                 let left = BORDER + mark.x as i32;
                 let top = BORDER + mark.y as i32;
@@ -668,7 +667,7 @@ impl Overlay {
         }
         self.bounds = Some(bounds);
         self.marks = marks.to_vec();
-        self.scenario = scenario;
+        self.status_label = status_label;
         Ok(())
     }
 
@@ -677,7 +676,7 @@ impl Overlay {
             unsafe { ShowWindow(self.window, SW_HIDE) };
         }
         self.marks.clear();
-        self.scenario = None;
+        self.status_label = "";
         LABEL_RECTS.with(|rects| rects.borrow_mut().clear());
     }
 }
@@ -1471,7 +1470,10 @@ pub fn run(title: &str) -> io::Result<()> {
                 if let Some(action) = action {
                     execute_bot_action(action, bounds)?;
                 }
-                overlay.show(bounds, state_machine.marks(), state_machine.scenario())?;
+                let status_label = main_bot
+                    .active_bot_name()
+                    .unwrap_or_else(|| scenario_label(state_machine.scenario()));
+                overlay.show(bounds, state_machine.marks(), status_label)?;
                 if !general_pending && last_general_scan.elapsed() >= GENERAL_SCAN_INTERVAL {
                     last_general_scan = Instant::now();
                     if let Some((region, offset_y)) = general_search_bounds(bounds)

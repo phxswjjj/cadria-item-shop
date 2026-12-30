@@ -191,6 +191,49 @@ fn execution_hint_probes(width: usize, height: usize) -> Vec<Probe> {
         .collect()
 }
 
+// Red dialog buttons share a background. Compare the white glyphs separately.
+fn is_label_white(pixel: &[u8]) -> bool {
+    let (b, g, r) = (pixel[0], pixel[1], pixel[2]);
+    r > 190 && g > 170 && b > 150 && r.max(g).max(b) - r.min(g).min(b) < 70
+}
+
+fn leave_glyph_similarity(
+    pixels: &[u8],
+    stride: usize,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+) -> u32 {
+    let mut expected = [0u32; 2];
+    let mut actual = 0u32;
+    let mut shared = [0u32; 2];
+    for py in 18 * h / LEAVE.height..65 * h / LEAVE.height {
+        for px in 58 * w / LEAVE.width..134 * w / LEAVE.width {
+            let target = ((y + py) * stride + x + px) * 4;
+            let b = is_label_white(&pixels[target..target + 3]);
+            actual += u32::from(b);
+            let positions = [
+                (px * LEAVE.width / w, py * LEAVE.height / h),
+                (
+                    (px * (LEAVE.width - 1) + (w - 1) / 2) / (w - 1),
+                    (py * (LEAVE.height - 1) + (h - 1) / 2) / (h - 1),
+                ),
+            ];
+            for (i, (sx, sy)) in positions.into_iter().enumerate() {
+                let source = (sy * LEAVE.width + sx) * 4;
+                let a = is_label_white(&LEAVE.pixels[source..source + 3]);
+                expected[i] += u32::from(a);
+                shared[i] += u32::from(a && b);
+            }
+        }
+    }
+    (0..2)
+        .map(|i| 200 * shared[i] / (expected[i] + actual).max(1))
+        .max()
+        .unwrap_or(0)
+}
+
 // Reject most screen positions using a few widely spaced samples.
 fn contrast_pair(probes: &[Probe]) -> (usize, usize, u16) {
     let mut best = (0, 0, 0);
@@ -323,7 +366,11 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
                     {
                         continue;
                     }
-                    if error != u32::MAX && best.is_none_or(|(old, _, _, _)| error < old) {
+                    if error != u32::MAX
+                        && best.is_none_or(|(old, _, _, _)| error < old)
+                        && (badge.kind != IconKind::Leave
+                            || leave_glyph_similarity(pixels, width, xx, yy, w, rh) >= 70)
+                    {
                         best = Some((error, xx, yy, w));
                     }
                 }
@@ -510,6 +557,9 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
                 && hint
                     .as_ref()
                     .is_none_or(|hint| score(pixels, width, x, y, hint, 24) != u32::MAX)
+                && (previous.kind != IconKind::Leave
+                    || leave_glyph_similarity(pixels, width, x, y, previous.width, previous.height)
+                        >= 70)
             {
                 return true;
             }
@@ -532,6 +582,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn does_not_mark_cancel_as_leave_in_reported_screen() {
+        let frame = include_bytes!("../../tests/fixtures/cancel-not-leave.bgra");
+        let found = find(frame, 240, 110, IconKind::Leave);
+        assert!(found.is_empty(), "{found:?}");
+        let previous = IconMatch {
+            kind: IconKind::Leave,
+            x: 6,
+            y: 8,
+            width: 225,
+            height: 88,
+        };
+        assert!(!verify(frame, 240, 110, previous));
+    }
+
+    #[test]
     fn leave_button_requires_its_label() {
         let found = find(LEAVE.pixels, 191, 75, IconKind::Leave);
         assert_eq!(found, vec![LEAVE.mark(0, 0, 191)]);
@@ -546,6 +611,36 @@ mod tests {
         }
         assert!(!verify(&blank, 191, 75, found[0]));
         assert!(find(&blank, 191, 75, IconKind::Leave).is_empty());
+    }
+
+    #[test]
+    fn leave_label_survives_bilinear_scaling() {
+        for w in [115, 153, 213, 267] {
+            let h = LEAVE.height(w);
+            let mut scaled = vec![0; w * h * 4];
+            for y in 0..h {
+                for x in 0..w {
+                    let sx = x as f64 * (LEAVE.width - 1) as f64 / (w - 1) as f64;
+                    let sy = y as f64 * (LEAVE.height - 1) as f64 / (h - 1) as f64;
+                    let x0 = sx as usize;
+                    let y0 = sy as usize;
+                    let x1 = (x0 + 1).min(LEAVE.width - 1);
+                    let y1 = (y0 + 1).min(LEAVE.height - 1);
+                    let fx = sx - x0 as f64;
+                    let fy = sy - y0 as f64;
+                    for c in 0..4 {
+                        let p = |xx, yy| f64::from(LEAVE.pixels[(yy * LEAVE.width + xx) * 4 + c]);
+                        let top = p(x0, y0) * (1.0 - fx) + p(x1, y0) * fx;
+                        let bottom = p(x0, y1) * (1.0 - fx) + p(x1, y1) * fx;
+                        scaled[(y * w + x) * 4 + c] =
+                            (top * (1.0 - fy) + bottom * fy).round() as u8;
+                    }
+                }
+            }
+            let score = leave_glyph_similarity(&scaled, w, 0, 0, w, h);
+            assert!(score >= 70, "width={w} score={score}");
+            assert!(verify(&scaled, w, h, LEAVE.mark(0, 0, w)));
+        }
     }
 
     #[test]
