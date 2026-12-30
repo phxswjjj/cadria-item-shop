@@ -21,6 +21,8 @@ Windows 常駐程式。遊戲視窗位於前景時，程式會在視窗外緣顯
 
 在 PowerShell 執行 `cargo run --release`。預設比對包含 `Cadria Item Shop` 的視窗標題，忽略大小寫。若遊戲標題不同，指定標題的一部分。
 
+前景視窗檢查、比對範例與 Overlay 顯示條件詳見 [視窗標題比對流程](docs/window-title-matching.html)。
+
 ```powershell
 cargo run --release -- --title "遊戲視窗標題"
 ```

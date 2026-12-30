@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>視窗標題比對流程 · Cadria Item Shop</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f5f8; --panel: #fff; --ink: #172536; --muted: #536477;
+      --line: #d8e0e8; --accent: #006b78; --soft: #e1f3f3;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101820; --panel: #19242e; --ink: #ecf2f7; --muted: #adbdcc;
+        --line: #344653; --accent: #71d9dd; --soft: #213d44;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; }
+    main, nav, header > div { max-width: 960px; margin: auto; padding-inline: 24px; }
+    header { background: var(--panel); border-bottom: 1px solid var(--line); }
+    header > div { padding-block: 36px 20px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(1.9rem, 4vw, 3rem); line-height: 1.2; }
+    h2 { font-size: 1.55rem; margin-bottom: 14px; }
+    .eyebrow { color: var(--accent); font-weight: 700; font-size: .8rem; letter-spacing: .08em; margin-bottom: 8px; }
+    .sub { color: var(--muted); margin-top: 10px; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px 22px; padding-block: 12px; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    section { margin-block: 28px; }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+    ol, ul { padding-left: 1.5em; margin-block: 8px 0; }
+    li + li { margin-top: 8px; }
+    code, pre { background: var(--soft); border-radius: 5px; }
+    code { padding: 1px 4px; font-family: Consolas, monospace; }
+    pre { padding: 14px; overflow-x: auto; }
+    @media (max-width: 560px) { main, nav, header > div { padding-inline: 16px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">CADRIA ITEM SHOP · 視窗偵測</p>
+      <h1>視窗標題比對流程</h1>
+      <p class="sub">說明預設標題、前景視窗檢查，以及 Overlay 顯示與隱藏的條件。</p>
+    </div>
+    <nav aria-label="文件導覽">
+      <a href="index.html">文件索引</a><a href="#flow">比對流程</a>
+      <a href="#examples">比對範例</a><a href="#custom">自訂標題</a>
+    </nav>
+  </header>
+  <main>
+    <section id="flow">
+      <h2>比對流程</h2>
+      <div class="panel">
+        <ol>
+          <li>啟動時使用 <code>Cadria Item Shop</code> 作為預設標題字串。若提供有效的 <code>--title</code>，則改用該字串。</li>
+          <li>程式將比對字串轉為小寫。每次事件迴圈在執行狀態下，透過 <code>GetForegroundWindow</code> 取得前景視窗。</li>
+          <li>若視窗不存在、是 Overlay 本身、不可見或已最小化，則停止本次比對。接著讀取視窗標題，並將標題轉為小寫。</li>
+          <li>使用 <code>contains</code> 檢查標題是否包含比對字串。符合時取得視窗範圍，優先使用 DWM 邊界，失敗時改用 <code>GetWindowRect</code>。</li>
+          <li>取得有效範圍後，程式可擷取畫面、更新辨識標記並顯示 Overlay。未符合條件或無法取得範圍時，隱藏 Overlay 並清除目前的標記狀態。暫停時也會隱藏 Overlay。</li>
+        </ol>
+      </div>
+    </section>
+    <section id="examples">
+      <h2>預設比對範例</h2>
+      <div class="panel">
+        <ul>
+          <li><code>Cadria Item Shop</code> 符合。</li>
+          <li><code>Cadria Item Shop - Game</code> 符合。</li>
+          <li><code>CADRIA ITEM SHOP</code> 符合，因為比對忽略大小寫。</li>
+          <li><code>Cadria</code> 與 <code>Cadria Online</code> 均不符合。</li>
+        </ul>
+        <p>比對依據是目前前景視窗的標題。其他程式若使用相同字串，也可能符合。</p>
+      </div>
+    </section>
+    <section id="custom">
+      <h2>自訂標題</h2>
+      <div class="panel">
+        <p>若遊戲視窗使用其他標題，可傳入非空白的標題片段。自訂後仍使用忽略大小寫的包含比對。</p>
+        <pre><code>cargo run --release -- --title "遊戲視窗標題"</code></pre>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
