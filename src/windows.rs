@@ -9,7 +9,7 @@ use cadria_item_shop::recognition::{
     find_manufacture_icons, find_resource_icons, find_robot_work_bar_icons, find_shop_orders_icons,
     verify_work_bar_at,
 };
-use cadria_item_shop::state::StateMachine;
+use cadria_item_shop::state::{Scenario, StateMachine};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io;
@@ -251,6 +251,7 @@ const SW_SHOWNOACTIVATE: i32 = 4;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const BORDER: i32 = 3;
 const LABEL_PADDING: i32 = 4;
+const SCENARIO_LABEL_LEFT: i32 = 155;
 const OVERLAY_COLOR: u32 = 0x00ff_dc00;
 const WM_PAINT: u32 = 0x000f;
 const DEFAULT_GUI_FONT: i32 = 17;
@@ -376,6 +377,7 @@ struct Overlay {
     class_name: Vec<u16>,
     bounds: Option<Rect>,
     marks: Vec<IconMatch>,
+    scenario: Option<Scenario>,
 }
 
 fn measure_label(window: Handle, label: &str) -> Size {
@@ -464,6 +466,26 @@ fn label_rect(mark: IconMatch, width: i32, height: i32, size: &Size) -> Rect {
     }
 }
 
+fn scenario_label(scenario: Option<Scenario>) -> &'static str {
+    match scenario {
+        Some(Scenario::Shop) => "店舖",
+        Some(Scenario::Faction) => "勢力",
+        Some(Scenario::ShopOrders) => "商舖訂單",
+        Some(Scenario::Manufacture) => "製造",
+        None => "無",
+    }
+}
+
+fn scenario_label_rect(width: i32, size: &Size) -> Rect {
+    let left = SCENARIO_LABEL_LEFT.min((width - BORDER - size.width).max(BORDER));
+    Rect {
+        left,
+        top: BORDER,
+        right: left + size.width,
+        bottom: BORDER + size.height,
+    }
+}
+
 impl Overlay {
     fn new() -> io::Result<Self> {
         let class_name: Vec<u16> = "CadriaItemShopOverlay\0".encode_utf16().collect();
@@ -522,6 +544,7 @@ impl Overlay {
                 class_name,
                 bounds: None,
                 marks: Vec::new(),
+                scenario: None,
             };
             if SetLayeredWindowAttributes(window, 0, 255, 2) == 0 {
                 return Err(io::Error::last_os_error());
@@ -530,8 +553,13 @@ impl Overlay {
         }
     }
 
-    fn show(&mut self, bounds: Rect, marks: &[IconMatch]) -> io::Result<()> {
-        if self.bounds == Some(bounds) && self.marks == marks {
+    fn show(
+        &mut self,
+        bounds: Rect,
+        marks: &[IconMatch],
+        scenario: Option<Scenario>,
+    ) -> io::Result<()> {
+        if self.bounds == Some(bounds) && self.marks == marks && self.scenario == scenario {
             return Ok(());
         }
         let width = bounds.right - bounds.left + BORDER * 2;
@@ -572,7 +600,7 @@ impl Overlay {
                 DeleteObject(outer);
                 return Err(io::Error::last_os_error());
             }
-            let labels: Vec<(Rect, &'static str)> = marks
+            let mut labels: Vec<(Rect, &'static str)> = marks
                 .iter()
                 .map(|&mark| {
                     let label = mark.kind.label();
@@ -580,6 +608,9 @@ impl Overlay {
                     (label_rect(mark, width, height, &size), label)
                 })
                 .collect();
+            let scenario_text = scenario_label(scenario);
+            let scenario_size = measure_label(self.window, scenario_text);
+            labels.push((scenario_label_rect(width, &scenario_size), scenario_text));
             for mark in marks {
                 let left = BORDER + mark.x as i32;
                 let top = BORDER + mark.y as i32;
@@ -637,6 +668,7 @@ impl Overlay {
         }
         self.bounds = Some(bounds);
         self.marks = marks.to_vec();
+        self.scenario = scenario;
         Ok(())
     }
 
@@ -645,6 +677,7 @@ impl Overlay {
             unsafe { ShowWindow(self.window, SW_HIDE) };
         }
         self.marks.clear();
+        self.scenario = None;
         LABEL_RECTS.with(|rects| rects.borrow_mut().clear());
     }
 }
@@ -1438,7 +1471,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 if let Some(action) = action {
                     execute_bot_action(action, bounds)?;
                 }
-                overlay.show(bounds, state_machine.marks())?;
+                overlay.show(bounds, state_machine.marks(), state_machine.scenario())?;
                 if !general_pending && last_general_scan.elapsed() >= GENERAL_SCAN_INTERVAL {
                     last_general_scan = Instant::now();
                     if let Some((region, offset_y)) = general_search_bounds(bounds)
@@ -1586,11 +1619,28 @@ pub fn run(title: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BORDER, IconMatch, Rect, Size, arrow_fingerprint, back_search_bounds,
+        BORDER, IconMatch, Rect, SCENARIO_LABEL_LEFT, Size, arrow_fingerprint, back_search_bounds,
         faction_search_bounds, general_search_bounds, label_rect, manufacture_search_bounds,
-        resource_search_bounds, same_resource_position, shop_orders_search_bounds,
+        resource_search_bounds, same_resource_position, scenario_label, scenario_label_rect,
+        shop_orders_search_bounds,
     };
     use cadria_item_shop::recognition::IconKind;
+    use cadria_item_shop::state::Scenario;
+
+    #[test]
+    fn active_scenario_label_is_anchored_near_the_window_title() {
+        let size = Size {
+            width: 120,
+            height: 24,
+        };
+        let rect = scenario_label_rect(800, &size);
+
+        assert_eq!(rect.left, SCENARIO_LABEL_LEFT);
+        assert_eq!(rect.right, SCENARIO_LABEL_LEFT + size.width);
+        assert_eq!(rect.top, BORDER);
+        assert_eq!(scenario_label(Some(Scenario::Manufacture)), "製造");
+        assert_eq!(scenario_label(None), "無");
+    }
 
     #[test]
     fn shop_orders_search_is_centered_at_the_top() {

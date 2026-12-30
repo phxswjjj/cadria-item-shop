@@ -59,7 +59,9 @@
     <nav aria-label="文件導覽">
       <a href="index.html">文件索引</a>
       <a href="#flow">資料流程</a><a href="#scenarios">情境判斷</a>
+      <a href="#managed-bots">MainBot 管理的 Bot</a>
       <a href="#bot-rules">Bot 操作</a><a href="#timing">冷卻與時間</a>
+      <a href="resource-collection-bot.html">一般資源收取 Bot</a>
       <a href="shop-orders-manufacture-bot.html">商舖訂單製作Bot 流程</a>
     </nav>
   </header>
@@ -80,6 +82,29 @@
           <p><code>MainBot</code> 依目前唯一情境決定何時建立並執行完整流程 Bot。一般資源收取交給 <code>ResourceCollectionBot</code>，商舖訂單與製造交給 <code>ShopOrdersBot</code>。</p>
         </article>
       </div>
+    </section>
+
+    <section id="managed-bots">
+      <h2>MainBot 管理的 Bot</h2>
+      <p>MainBot 不直接執行滑鼠或鍵盤操作。它依目前情境和冷卻條件建立適合的流程 Bot，交由流程 Bot 執行，流程完成後就丟棄該實例。</p>
+      <div class="table-wrap panel">
+        <table>
+          <thead><tr><th>流程 Bot</th><th>建立條件</th><th>生命週期</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><code>ResourceCollectionBot</code></td>
+              <td>情境為「店舖」，且資源標示符合冷卻條件。</td>
+              <td>建立後執行一次點擊或游標移動，送出操作後立即丟棄。</td>
+            </tr>
+            <tr>
+              <td><code>ShopOrdersBot</code></td>
+              <td>商舖訂單製作流程啟動條件成立，或「商舖訂單／製造」情境中有符合冷卻條件的單次操作。</td>
+              <td>單次操作完成後立即丟棄。多步驟製作流程則由 MainBot 保留執行中的實例，直到點擊「離開」或「製造(執行)」、流程逾時，或情境離開流程範圍，再丟棄。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">情境只有一種，因此 MainBot 同一時間只會推進一個流程。冷卻計時與是否建立流程 Bot 由 MainBot 管理；實際操作由對應流程 Bot 產生，再交給 Windows 執行器送出。</p>
     </section>
 
     <section id="scenarios">
@@ -116,7 +141,7 @@
             </tr>
             <tr>
               <td>商舖訂單製作Bot 啟動條件<br>商舖訂單 + <code>製造</code> + <code>一般作業欄(空)</code></td>
-              <td>左鍵點擊 <code>一般作業欄(空)</code> 中心。接著在 2 秒內尋找 <code>離開</code> 或 <code>製造(執行)</code>。找到 <code>離開</code> 就點擊並結束本次流程，找到 <code>製造(執行)</code> 就繼續。</td>
+              <td>左鍵點擊 <code>製造</code> 標記中心。接著在 2 秒內尋找 <code>離開</code> 或 <code>製造(執行)</code>。找到 <code>離開</code> 就點擊並結束本次流程，找到 <code>製造(執行)</code> 就繼續。</td>
               <td>再次啟動間隔 10 秒</td>
             </tr>
             <tr>
@@ -147,7 +172,7 @@
           </tbody>
         </table>
       </div>
-      <p class="note">向下移動耗時 2 秒。若展開與關閉標示同時存在，MainBot 先檢查展開標示。商舖訂單製作Bot 每次流程最多執行一次，並依序處理空作業欄、離開或製造(執行)、收取資源、製造(執行)。每次狀態更新最多產生一個操作。</p>
+      <p class="note">向下移動耗時 2 秒。若展開與關閉標示同時存在，MainBot 先檢查展開標示。商舖訂單製作Bot 每次流程最多執行一次，並依序點擊製造、尋找離開或製造(執行)、收取資源、製造(執行)。每次狀態更新最多產生一個操作。</p>
     </section>
 
     <section id="timing">

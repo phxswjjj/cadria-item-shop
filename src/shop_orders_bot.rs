@@ -89,7 +89,7 @@ impl ShopOrdersBot {
             self.manufacture_entry_armed = true;
         }
 
-        if manufacture.is_some() {
+        if let Some(manufacture) = manufacture {
             if has_empty_work_bar {
                 if self.manufacture_entry_armed
                     && self.last_shop_orders_click.is_none_or(|last_click| {
@@ -98,12 +98,10 @@ impl ShopOrdersBot {
                 {
                     self.last_shop_orders_click = Some(now);
                     self.manufacture_entry_armed = false;
-                    let empty_work_bar =
-                        find_mark(state, IconKind::Tool).expect("empty work bar was checked above");
                     self.manufacture_stage = Some(ManufactureStage::Entry {
                         deadline: now + FIRST_WAIT,
                     });
-                    return Some(click_center(empty_work_bar));
+                    return Some(click_center(manufacture));
                 }
                 return None;
             }
@@ -226,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn clicks_empty_work_bar_and_runs_the_configured_marker_sequence() {
+    fn clicks_manufacture_and_runs_the_configured_marker_sequence() {
         let start = Instant::now();
         let mut bot = ShopOrdersBot::default();
         let mut state = StateMachine::default();
@@ -240,7 +238,7 @@ mod tests {
         );
         assert_eq!(
             bot.next_action_at(&state, start),
-            Some(BotAction::MouseClick { x: 205, y: 130 })
+            Some(BotAction::MouseClick { x: 130, y: 35 })
         );
         state.update_at(
             vec![

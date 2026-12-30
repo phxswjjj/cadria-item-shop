@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>一般資源收取 Bot 規則 · Cadria Item Shop</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f5f8; --panel: #fff; --ink: #172536; --muted: #536477;
+      --line: #d8e0e8; --accent: #006b78; --soft: #e1f3f3; --code: #edf1f5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101820; --panel: #19242e; --ink: #ecf2f7; --muted: #adbdcc;
+        --line: #344653; --accent: #71d9dd; --soft: #213d44; --code: #24333f;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; }
+    main, nav, header > div { max-width: 960px; margin: auto; padding-inline: 24px; }
+    header { background: var(--panel); border-bottom: 1px solid var(--line); }
+    header > div { padding-block: 36px 26px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.9rem, 4vw, 3rem); letter-spacing: -.035em; line-height: 1.2; }
+    h2 { font-size: 1.55rem; margin-bottom: 14px; }
+    h3 { font-size: 1.1rem; }
+    .eyebrow { color: var(--accent); font-weight: 700; letter-spacing: .08em; font-size: .8rem; margin-bottom: 8px; }
+    .sub, .muted, footer { color: var(--muted); }
+    .sub { margin-top: 10px; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px 22px; padding-block: 12px; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    nav a { font-weight: 650; text-decoration: none; }
+    nav a:hover, nav a:focus-visible { text-decoration: underline; }
+    section { margin-block: 26px; }
+    article, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+    article p { margin-top: 6px; }
+    code { background: var(--code); border-radius: 4px; padding: 1px 4px; font: .89em/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+    ol, ul { padding-left: 1.5em; margin-block: 8px 0; }
+    li + li { margin-top: 5px; }
+    .note { border-left: 4px solid var(--accent); background: var(--soft); border-radius: 6px; padding: 12px 16px; margin-top: 14px; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; text-align: left; min-width: 610px; }
+    th, td { border-bottom: 1px solid var(--line); padding: 10px 8px; vertical-align: top; }
+    th { color: var(--muted); font-size: .84rem; }
+    tr:last-child td { border-bottom: 0; }
+    footer { max-width: 960px; margin: auto; padding: 10px 24px 34px; font-size: .88rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">CADRIA ITEM SHOP · 技術文件</p>
+      <h1>一般資源收取 Bot 規則</h1>
+      <p class="sub">說明 <code>ResourceCollectionBot</code> 的情境限制、標記優先順序與滑鼠操作。</p>
+    </div>
+    <nav aria-label="文件導覽">
+      <a href="index.html">文件索引</a>
+      <a href="state-and-bot.html">狀態機與 MainBot 規則</a>
+    </nav>
+  </header>
+  <main>
+    <section>
+      <h2>觸發條件與操作</h2>
+      <div class="table-wrap panel">
+        <table>
+          <thead><tr><th>條件</th><th>Bot 動作</th><th>細節</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>目前情境是 <code>Shop</code>，且有 <code>收資源(展開)</code></td>
+              <td>左鍵點擊標記中心</td>
+              <td>點擊座標為標記左上角加上寬、高的一半。</td>
+            </tr>
+            <tr>
+              <td>目前情境是 <code>Shop</code>，沒有展開標記，且有 <code>收資源(關閉)</code></td>
+              <td>移動滑鼠</td>
+              <td>從標記中心向下移動遊戲視窗高度的 80%，移動時間為 2 秒，不按滑鼠鍵。</td>
+            </tr>
+            <tr>
+              <td>不是 <code>Shop</code> 情境，或沒有任一收資源標記</td>
+              <td>不產生操作</td>
+              <td>回傳沒有待執行的動作。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">展開標記優先於關閉標記。同一畫面若兩者皆存在，Bot 只回傳展開標記的點擊動作。</p>
+    </section>
+
+    <section>
+      <h2>由 MainBot 呼叫時的冷卻</h2>
+      <article>
+        <ul>
+          <li><code>Shop</code> 情境由目前辨識到的 <code>GO城鎮</code> 標記判定。</li>
+          <li><code>收資源(展開)</code> 點擊冷卻為 60 秒。</li>
+          <li><code>收資源(關閉)</code> 滑鼠移動冷卻為 1 小時。</li>
+          <li>兩種冷卻各自計算，只有實際產生對應動作時才更新該項時間。</li>
+          <li>冷卻由 <code>MainBot</code> 管理，<code>ResourceCollectionBot</code> 本身不保存冷卻狀態。</li>
+        </ul>
+      </article>
+    </section>
+
+    <section>
+      <h2>規則執行順序</h2>
+      <article>
+        <ol>
+          <li>先確認目前情境是否為 <code>Shop</code>，否則立即不動作。</li>
+          <li>搜尋第一個 <code>收資源(展開)</code> 標記，找到就回傳中心點擊。</li>
+          <li>展開標記不存在時，搜尋第一個 <code>收資源(關閉)</code> 標記，找到就回傳向下移動。</li>
+          <li>兩種標記都不存在時，不回傳動作。</li>
+        </ol>
+      </article>
+    </section>
+    <footer>相關程式位於 <code>src/resource_collection_bot.rs</code>、<code>src/main_bot.rs</code>、<code>src/state.rs</code> 與 <code>src/bot_action.rs</code>。</footer>
+  </main>
+</body>
+</html>

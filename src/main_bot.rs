@@ -254,7 +254,7 @@ mod tests {
 
         assert_eq!(
             bot.next_action_at(&state, 500, start),
-            Some(BotAction::MouseClick { x: 205, y: 130 })
+            Some(BotAction::MouseClick { x: 130, y: 35 })
         );
         assert!(bot.active_shop_orders.is_some());
         assert_eq!(
