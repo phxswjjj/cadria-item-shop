@@ -3,7 +3,7 @@ use cadria_item_shop::bot_action::BotAction;
 use cadria_item_shop::main_bot::MainBot;
 use cadria_item_shop::recognition::{
     IconKind, IconMatch, classify_resource_at, completion_belongs_to_work_bar, find_back_icons,
-    find_collect_resource_icons, find_completed_work_bar_icons,
+    find_close_icons, find_collect_resource_icons, find_completed_work_bar_icons,
     find_completed_work_bar_icons_at_width, find_deception_watch_icons, find_empty_work_bar_icons,
     find_faction_icons, find_general_manufacture_icons, find_go_town_icons, find_leave_icons,
     find_manufacture_diamond_icons, find_manufacture_execute_icons, find_manufacture_icons,
@@ -973,6 +973,7 @@ enum ScanResult {
     Resources(u64, Vec<IconMatch>),
     Back(u64, Vec<IconMatch>),
     Faction(u64, Vec<IconMatch>),
+    Close(u64, Vec<IconMatch>),
     GeneralManufacture(u64, Vec<IconMatch>),
     Manufacture(u64, Vec<IconMatch>),
     ShopOrders(u64, Vec<IconMatch>),
@@ -1301,6 +1302,13 @@ pub fn run(title: &str) -> io::Result<()> {
     thread::spawn(move || {
         while let Ok((generation, offset_x, pixels, width, height)) = receive_resource_frames.recv()
         {
+            let mut close = find_close_icons(&pixels, width, height);
+            for mark in &mut close {
+                mark.x += offset_x;
+            }
+            if results.send(ScanResult::Close(generation, close)).is_err() {
+                break;
+            }
             let mut marks = find_resource_icons(&pixels, width, height);
             for mark in &mut marks {
                 mark.x += offset_x;
@@ -1322,6 +1330,7 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut watch_marks = Vec::new();
     let mut back_marks = Vec::new();
     let mut faction_marks = Vec::new();
+    let mut close_marks = Vec::new();
     let mut general_manufacture_marks = Vec::new();
     let mut manufacture_marks = Vec::new();
     let mut shop_orders_marks = Vec::new();
@@ -1382,6 +1391,7 @@ pub fn run(title: &str) -> io::Result<()> {
             watch_marks.clear();
             back_marks.clear();
             faction_marks.clear();
+            close_marks.clear();
             general_manufacture_marks.clear();
             manufacture_marks.clear();
             shop_orders_marks.clear();
@@ -1442,6 +1452,11 @@ pub fn run(title: &str) -> io::Result<()> {
                     faction_pending = false;
                     if result_generation == generation {
                         faction_marks = found;
+                    }
+                }
+                ScanResult::Close(result_generation, found) => {
+                    if result_generation == generation {
+                        close_marks = found;
                     }
                 }
                 ScanResult::GeneralManufacture(result_generation, found) => {
@@ -1513,6 +1528,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 watch_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 back_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 faction_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                close_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 general_manufacture_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 manufacture_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 shop_orders_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
@@ -1526,6 +1542,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 visible_marks.extend_from_slice(&watch_marks);
                 visible_marks.extend_from_slice(&back_marks);
                 visible_marks.extend_from_slice(&faction_marks);
+                visible_marks.extend_from_slice(&close_marks);
                 visible_marks.extend_from_slice(&general_manufacture_marks);
                 visible_marks.extend(manufacture_marks.iter().copied().filter(|&mark| {
                     !execute_marks

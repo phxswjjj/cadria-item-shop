@@ -43,6 +43,13 @@ const BACK: Badge = Badge {
     pixels: include_bytes!("../../assets/back.bgra"),
     sizes: &[65, 78, 90, 99, 108, 120, 135, 151, 173, 194],
 };
+const CLOSE: Badge = Badge {
+    kind: IconKind::Close,
+    width: 104,
+    height: 106,
+    pixels: include_bytes!("../../assets/close.bgra"),
+    sizes: &[62, 73, 83, 94, 104, 116, 130, 146, 166, 187],
+};
 const MANUFACTURE: Badge = Badge {
     kind: IconKind::Manufacture,
     width: 158,
@@ -235,6 +242,32 @@ fn is_label_white(pixel: &[u8]) -> bool {
     r > 190 && g > 170 && b > 150 && r.max(g).max(b) - r.min(g).min(b) < 70
 }
 
+fn close_cross_similarity(
+    pixels: &[u8],
+    stride: usize,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+) -> u32 {
+    let cross = |p: &[u8]| {
+        p[2] > 210 && p[1] > 45 && p[1] < 175 && p[0] < 75 && p[2] > p[1].saturating_add(60)
+    };
+    let (mut expected, mut actual, mut shared) = (0u32, 0u32, 0u32);
+    for dy in h * 20 / 100..h * 80 / 100 {
+        for dx in w * 20 / 100..w * 80 / 100 {
+            let src = ((dy * CLOSE.height / h) * CLOSE.width + dx * CLOSE.width / w) * 4;
+            let dst = ((y + dy) * stride + x + dx) * 4;
+            let a = cross(&CLOSE.pixels[src..src + 3]);
+            let b = cross(&pixels[dst..dst + 3]);
+            expected += u32::from(a);
+            actual += u32::from(b);
+            shared += u32::from(a && b);
+        }
+    }
+    200 * shared / (expected + actual).max(1)
+}
+
 fn leave_glyph_similarity(
     pixels: &[u8],
     stride: usize,
@@ -418,6 +451,8 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
                             || has_diamond(pixels, width, xx, yy, w, rh))
                         && (badge.kind != IconKind::Manufacture
                             || !has_diamond(pixels, width, xx, yy, w, rh))
+                        && (badge.kind != IconKind::Close
+                            || close_cross_similarity(pixels, width, xx, yy, w, rh) >= 70)
                         && (badge.kind != IconKind::Leave
                             || leave_glyph_similarity(pixels, width, xx, yy, w, rh) >= 70)
                     {
@@ -553,6 +588,7 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
         IconKind::Faction => &FACTION,
         IconKind::GeneralManufacture => &GENERAL_MANUFACTURE,
         IconKind::Back => &BACK,
+        IconKind::Close => &CLOSE,
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
@@ -585,6 +621,7 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         IconKind::Faction => &FACTION,
         IconKind::GeneralManufacture => &GENERAL_MANUFACTURE,
         IconKind::Back => &BACK,
+        IconKind::Close => &CLOSE,
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
@@ -611,6 +648,9 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
                     || has_diamond(pixels, width, x, y, previous.width, previous.height))
                 && (previous.kind != IconKind::Manufacture
                     || !has_diamond(pixels, width, x, y, previous.width, previous.height))
+                && (previous.kind != IconKind::Close
+                    || close_cross_similarity(pixels, width, x, y, previous.width, previous.height)
+                        >= 70)
                 && text
                     .as_ref()
                     .is_none_or(|text| score(pixels, width, x, y, text, 24) != u32::MAX)
@@ -687,6 +727,31 @@ mod tests {
         }
         assert!(!verify(&blank, 191, 75, found[0]));
         assert!(find(&blank, 191, 75, IconKind::Leave).is_empty());
+    }
+
+    #[test]
+    fn close_button_requires_the_orange_cross() {
+        let found = find(CLOSE.pixels, 104, 106, IconKind::Close);
+        assert_eq!(found, vec![CLOSE.mark(0, 0, 104)]);
+        assert!(verify(CLOSE.pixels, 104, 106, found[0]));
+        let mut without_cross = CLOSE.pixels.to_vec();
+        for y in 25..85 {
+            for x in 25..80 {
+                let p = (y * 104 + x) * 4;
+                without_cross[p..p + 3].copy_from_slice(&[45, 85, 125]);
+            }
+        }
+        assert!(!verify(&without_cross, 104, 106, found[0]));
+        assert!(find(&without_cross, 104, 106, IconKind::Close).is_empty());
+        assert!(find(BACK.pixels, 108, 106, IconKind::Close).is_empty());
+    }
+
+    #[test]
+    fn recognizes_close_in_game_screenshot() {
+        let frame = include_bytes!("../../tests/fixtures/close-screen.bgra");
+        let found = find(frame, 130, 125, IconKind::Close);
+        assert!(!found.is_empty(), "{found:?}");
+        assert!(verify(frame, 130, 125, found[0]));
     }
 
     #[test]

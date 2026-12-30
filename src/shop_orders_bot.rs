@@ -7,15 +7,15 @@ const SHOP_ORDERS_CLICK_COOLDOWN: Duration = Duration::from_secs(10);
 const MANUFACTURE_INITIAL_WAIT: Duration = Duration::from_secs(2);
 const MANUFACTURE_EXECUTE_COOLDOWN: Duration = Duration::from_secs(10);
 const MANUFACTURE_RESOURCE_COOLDOWN: Duration = Duration::from_secs(60);
-const FIRST_WAIT: Duration = Duration::from_secs(2);
 const RESOURCE_WAIT: Duration = Duration::from_secs(2);
-const EXECUTE_WAIT: Duration = Duration::from_secs(5);
+const MANUFACTURE_RESULT_WAIT: Duration = Duration::from_secs(5);
+const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy)]
 enum ManufactureStage {
-    Entry { deadline: Instant },
     Resources { deadline: Instant },
-    Execute { deadline: Instant },
+    ManufactureResult { deadline: Instant },
+    Close { deadline: Instant },
 }
 
 /// Owns automated actions for the shop-orders and manufacture situations.
@@ -88,8 +88,8 @@ impl ShopOrdersBot {
             {
                 self.last_shop_orders_click = Some(now);
                 self.manufacture_entry_armed = false;
-                self.manufacture_stage = Some(ManufactureStage::Entry {
-                    deadline: now + FIRST_WAIT,
+                self.manufacture_stage = Some(ManufactureStage::Resources {
+                    deadline: now + RESOURCE_WAIT,
                 });
                 return Some(click_center(manufacture));
             }
@@ -135,39 +135,39 @@ impl ShopOrdersBot {
         now: Instant,
     ) -> Option<BotAction> {
         match stage {
-            ManufactureStage::Entry { deadline } => {
+            ManufactureStage::Resources { deadline } => {
                 if now <= deadline
-                    && let Some(mark) = find_mark(state, IconKind::Leave)
+                    && let Some(mark) = find_mark(state, IconKind::CollectResourceAction)
+                {
+                    self.manufacture_stage = Some(ManufactureStage::ManufactureResult {
+                        deadline: now + MANUFACTURE_RESULT_WAIT,
+                    });
+                    return Some(click_center(mark));
+                }
+                if now >= deadline {
+                    self.manufacture_stage = Some(ManufactureStage::ManufactureResult {
+                        deadline: now + MANUFACTURE_RESULT_WAIT,
+                    });
+                }
+            }
+            ManufactureStage::ManufactureResult { deadline } => {
+                if now <= deadline
+                    && let Some(mark) = find_mark(state, IconKind::ManufactureExecute)
                 {
                     self.manufacture_stage = None;
                     return Some(click_center(mark));
                 }
-                if now <= deadline && find_mark(state, IconKind::ManufactureExecute).is_some() {
-                    self.manufacture_stage = Some(ManufactureStage::Resources {
-                        deadline: now + RESOURCE_WAIT,
+                if now <= deadline && find_mark(state, IconKind::ManufactureDiamond).is_some() {
+                    self.manufacture_stage = Some(ManufactureStage::Close {
+                        deadline: now + CLOSE_WAIT,
                     });
                 } else if now >= deadline {
                     self.manufacture_stage = None;
                 }
             }
-            ManufactureStage::Resources { deadline } => {
+            ManufactureStage::Close { deadline } => {
                 if now <= deadline
-                    && let Some(mark) = find_mark(state, IconKind::CollectResourceAction)
-                {
-                    self.manufacture_stage = Some(ManufactureStage::Execute {
-                        deadline: now + EXECUTE_WAIT,
-                    });
-                    return Some(click_center(mark));
-                }
-                if now >= deadline {
-                    self.manufacture_stage = Some(ManufactureStage::Execute {
-                        deadline: now + EXECUTE_WAIT,
-                    });
-                }
-            }
-            ManufactureStage::Execute { deadline } => {
-                if now <= deadline
-                    && let Some(mark) = find_mark(state, IconKind::ManufactureExecute)
+                    && let Some(mark) = find_mark(state, IconKind::Close)
                 {
                     self.manufacture_stage = None;
                     return Some(click_center(mark));
@@ -225,34 +225,35 @@ mod tests {
                 mark(IconKind::ShopOrders, 10, 10, 80, 20),
                 mark(IconKind::Manufacture, 110, 20, 40, 30),
                 mark(IconKind::ManufactureExecute, 300, 100, 40, 30),
+                mark(IconKind::CollectResourceAction, 200, 80, 30, 30),
             ],
-            start + Duration::from_secs(2),
+            start + Duration::from_secs(1),
         );
         assert_eq!(
-            bot.next_action_at(&state, start + Duration::from_secs(2)),
-            None
+            bot.next_action_at(&state, start + Duration::from_secs(1)),
+            Some(BotAction::MouseClick { x: 215, y: 95 })
         );
         state.update_at(
             vec![
                 mark(IconKind::ShopOrders, 10, 10, 80, 20),
                 mark(IconKind::Manufacture, 110, 20, 40, 30),
                 mark(IconKind::ManufactureExecute, 300, 100, 40, 30),
-                mark(IconKind::CollectResourceAction, 200, 80, 30, 30),
             ],
-            start + Duration::from_secs(3),
+            start + Duration::from_secs(2),
         );
+        assert_eq!(
+            bot.next_action_at(&state, start + Duration::from_secs(2)),
+            Some(BotAction::MouseClick { x: 320, y: 115 })
+        );
+        assert!(!bot.is_running());
         assert_eq!(
             bot.next_action_at(&state, start + Duration::from_secs(3)),
-            Some(BotAction::MouseClick { x: 215, y: 95 })
-        );
-        assert_eq!(
-            bot.next_action_at(&state, start + Duration::from_secs(4)),
-            Some(BotAction::MouseClick { x: 320, y: 115 })
+            None
         );
     }
 
     #[test]
-    fn clicks_leave_and_stops_the_current_run() {
+    fn ignores_leave_marker_and_continues_to_resource_search() {
         let start = Instant::now();
         let mut bot = ShopOrdersBot::default();
         let mut state = StateMachine::default();
@@ -274,12 +275,77 @@ mod tests {
         );
         assert_eq!(
             bot.next_action_at(&state, start + Duration::from_millis(500)),
-            Some(BotAction::MouseClick { x: 320, y: 115 })
+            None
+        );
+        assert!(bot.is_running());
+        state.update_at(
+            vec![
+                mark(IconKind::ShopOrders, 10, 10, 80, 20),
+                mark(IconKind::Leave, 300, 100, 40, 30),
+                mark(IconKind::CollectResourceAction, 200, 80, 30, 30),
+            ],
+            start + Duration::from_secs(1),
         );
         assert_eq!(
             bot.next_action_at(&state, start + Duration::from_secs(1)),
+            Some(BotAction::MouseClick { x: 215, y: 95 })
+        );
+    }
+
+    #[test]
+    fn diamond_manufacture_marker_advances_to_close_click() {
+        let start = Instant::now();
+        let mut bot = ShopOrdersBot::default();
+        let mut state = StateMachine::default();
+        state.update_at(
+            vec![
+                mark(IconKind::ShopOrders, 10, 10, 80, 20),
+                mark(IconKind::Manufacture, 110, 20, 40, 30),
+                mark(IconKind::WorkBarEmpty, 180, 100, 50, 60),
+            ],
+            start,
+        );
+        assert_eq!(
+            bot.next_action_at(&state, start),
+            Some(BotAction::MouseClick { x: 130, y: 35 })
+        );
+
+        state.update_at(
+            vec![
+                mark(IconKind::ShopOrders, 10, 10, 80, 20),
+                mark(IconKind::ManufactureDiamond, 300, 100, 50, 25),
+            ],
+            start + Duration::from_secs(2),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, start + Duration::from_secs(2)),
             None
         );
+        state.update_at(
+            vec![
+                mark(IconKind::ShopOrders, 10, 10, 80, 20),
+                mark(IconKind::ManufactureDiamond, 300, 100, 50, 25),
+            ],
+            start + Duration::from_secs(3),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, start + Duration::from_secs(3)),
+            None
+        );
+        assert!(bot.is_running());
+
+        state.update_at(
+            vec![
+                mark(IconKind::ShopOrders, 10, 10, 80, 20),
+                mark(IconKind::Close, 400, 20, 40, 40),
+            ],
+            start + Duration::from_secs(4),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, start + Duration::from_secs(4)),
+            Some(BotAction::MouseClick { x: 420, y: 40 })
+        );
+        assert!(!bot.is_running());
     }
 
     #[test]

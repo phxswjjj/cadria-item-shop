@@ -260,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn creates_shop_orders_flow_only_when_entry_condition_is_ready() {
+    fn creates_shop_orders_flow_and_skips_leave_marker_check() {
         let start = Instant::now();
         let mut bot = MainBot::default();
         let mut state = StateMachine::default();
@@ -287,11 +287,23 @@ mod tests {
             vec![
                 mark(IconKind::ShopOrders, 10, 10, 80, 20),
                 mark(IconKind::Leave, 300, 100, 40, 30),
+                mark(IconKind::CollectResourceAction, 200, 80, 30, 30),
             ],
             start + Duration::from_millis(1500),
         );
         assert_eq!(
             bot.next_action_at(&state, 500, start + Duration::from_millis(1500)),
+            Some(BotAction::MouseClick { x: 215, y: 95 })
+        );
+        state.update_at(
+            vec![
+                mark(IconKind::ShopOrders, 10, 10, 80, 20),
+                mark(IconKind::ManufactureExecute, 300, 100, 40, 30),
+            ],
+            start + Duration::from_secs(2),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(2)),
             Some(BotAction::MouseClick { x: 320, y: 115 })
         );
         assert!(bot.active_shop_orders.is_none());
@@ -316,6 +328,7 @@ mod tests {
             vec![
                 mark(IconKind::ShopOrders, 10, 10, 80, 20),
                 mark(IconKind::Manufacture, 110, 20, 40, 30),
+                mark(IconKind::ManufactureExecute, 300, 100, 40, 30),
             ],
             start + Duration::from_secs(3),
         );
@@ -325,6 +338,10 @@ mod tests {
         );
         assert_eq!(
             bot.next_action_at(&state, 500, start + Duration::from_millis(3100)),
+            Some(BotAction::MouseClick { x: 320, y: 115 })
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_millis(3200)),
             None
         );
 
@@ -334,11 +351,11 @@ mod tests {
             None
         );
         assert_eq!(
-            bot.next_action_at(&state, 500, start + Duration::from_millis(12_999)),
+            bot.next_action_at(&state, 500, start + Duration::from_millis(13_099)),
             None
         );
         assert_eq!(
-            bot.next_action_at(&state, 500, start + Duration::from_secs(13)),
+            bot.next_action_at(&state, 500, start + Duration::from_millis(13_100)),
             first_step
         );
     }

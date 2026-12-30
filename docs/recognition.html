@@ -128,7 +128,7 @@
             <path d="M156 1 V49 H239" stroke="#007d88" stroke-dasharray="5 3" fill="none"/>
             <text x="197" y="29" text-anchor="middle" font-size="13" fill="#123842" font-weight="700">右上</text>
           </svg>
-          <h3>收資源按鈕</h3>
+          <h3>收資源、關閉按鈕</h3>
           <p>視窗右上方，寬與高各取 35%，每邊至少 256 像素，最大不超過視窗。</p>
         </article>
         <article class="region">
@@ -277,6 +277,14 @@
         </article>
         <article>
           <figure>
+            <div class="picture"><a href="../assets/close.png"><img src="../assets/close.png" alt="木質圓框橘紅色叉號關閉按鈕"></a></div>
+            <h3>關閉</h3>
+            <figcaption>104 × 106 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>右上方 35% 寬、35% 高，每邊至少 256 像素</dd><dt>特殊作法</dt><dd>比對圓框與中央橘紅色叉號，與收資源按鈕共用畫面擷取。標記出現後持續複查。</dd></dl>
+        </article>
+        <article>
+          <figure>
             <div class="picture"><a href="../assets/resource-expanded.png"><img class="small" src="../assets/resource-expanded.png" alt="收資源展開箭頭"></a></div>
             <h3>收資源(展開)</h3>
             <figcaption>61 × 55 像素</figcaption>
@@ -316,6 +324,7 @@
             <tr><td>收取資源</td><td>200 ms</td><td>獨立搜尋整個視窗，事件迴圈複查</td></tr>
             <tr><td>道具-欺詐懷錶</td><td>200 ms</td><td>共用收取資源的畫面擷取，獨立搜尋並複查標題</td></tr>
             <tr><td>返回、GO城鎮、勢力、一般製造</td><td>100 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>關閉</td><td>100 ms</td><td>共用右上方擷取，事件迴圈複查</td></tr>
             <tr><td>製造</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>製造(執行)</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>製造(鑽石)</td><td>100 ms</td><td>底部 30%，事件迴圈複查</td></tr>

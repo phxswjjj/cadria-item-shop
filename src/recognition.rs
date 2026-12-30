@@ -13,6 +13,7 @@ pub enum IconKind {
     CollectResourceAction,
     Faction,
     Back,
+    Close,
     Manufacture,
     ShopOrders,
     GoTown,
@@ -34,6 +35,7 @@ impl IconKind {
             Self::CollectResourceAction => "收取資源",
             Self::Faction => "勢力",
             Self::Back => "返回",
+            Self::Close => "關閉",
             Self::Manufacture => "製造",
             Self::ShopOrders => "商鋪訂單",
             Self::GoTown => "GO城鎮",
@@ -437,6 +439,11 @@ pub fn find_back_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMa
     badges::find(pixels, width, height, IconKind::Back)
 }
 
+/// Find close buttons in a supplied frame or crop.
+pub fn find_close_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    badges::find(pixels, width, height, IconKind::Close)
+}
+
 /// Find manufacture buttons in a supplied frame or crop.
 pub fn find_manufacture_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
     badges::find(pixels, width, height, IconKind::Manufacture)
@@ -486,6 +493,7 @@ pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: 
             | IconKind::CollectResourceAction
             | IconKind::Faction
             | IconKind::Back
+            | IconKind::Close
             | IconKind::Manufacture
             | IconKind::ShopOrders
             | IconKind::GoTown
@@ -702,6 +710,7 @@ pub fn classify_resource_at(
         | IconKind::CollectResourceAction
         | IconKind::Faction
         | IconKind::Back
+        | IconKind::Close
         | IconKind::Manufacture
         | IconKind::ShopOrders
         | IconKind::GoTown
@@ -880,6 +889,7 @@ pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> 
         .chain(find_general_manufacture_icons(pixels, width, height))
         .chain(find_deception_watch_icons(pixels, width, height))
         .chain(find_back_icons(pixels, width, height))
+        .chain(find_close_icons(pixels, width, height))
         .chain(find_manufacture_execute_icons(pixels, width, height))
         .chain(find_manufacture_diamond_icons(pixels, width, height))
         .chain(find_leave_icons(pixels, width, height))
