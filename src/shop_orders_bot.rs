@@ -80,31 +80,20 @@ impl ShopOrdersBot {
             self.manufacture_entry_armed = true;
         }
 
-        if let Some(manufacture) = manufacture {
-            if has_empty_work_bar {
-                if self.manufacture_entry_armed
-                    && self.last_shop_orders_click.is_none_or(|last_click| {
-                        now.saturating_duration_since(last_click) >= SHOP_ORDERS_CLICK_COOLDOWN
-                    })
-                {
-                    self.last_shop_orders_click = Some(now);
-                    self.manufacture_entry_armed = false;
-                    self.manufacture_stage = Some(ManufactureStage::Entry {
-                        deadline: now + FIRST_WAIT,
-                    });
-                    return Some(click_center(manufacture));
-                }
-                return None;
-            }
-
-            if let Some(mark) = find_mark(state, IconKind::GeneralWorkBarComplete)
+        if has_empty_work_bar && let Some(manufacture) = manufacture {
+            if self.manufacture_entry_armed
                 && self.last_shop_orders_click.is_none_or(|last_click| {
                     now.saturating_duration_since(last_click) >= SHOP_ORDERS_CLICK_COOLDOWN
                 })
             {
                 self.last_shop_orders_click = Some(now);
-                return Some(click_center(mark));
+                self.manufacture_entry_armed = false;
+                self.manufacture_stage = Some(ManufactureStage::Entry {
+                    deadline: now + FIRST_WAIT,
+                });
+                return Some(click_center(manufacture));
             }
+            return None;
         }
         None
     }
@@ -291,6 +280,19 @@ mod tests {
             bot.next_action_at(&state, start + Duration::from_secs(1)),
             None
         );
+    }
+
+    #[test]
+    fn does_not_click_completed_work_bar() {
+        let mut bot = ShopOrdersBot::default();
+        let mut state = StateMachine::default();
+        state.update(vec![
+            mark(IconKind::ShopOrders, 10, 10, 80, 20),
+            mark(IconKind::Manufacture, 110, 20, 40, 30),
+            mark(IconKind::GeneralWorkBarComplete, 200, 120, 30, 10),
+        ]);
+
+        assert_eq!(bot.next_action_at(&state, Instant::now()), None);
     }
 
     #[test]

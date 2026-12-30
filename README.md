@@ -10,6 +10,8 @@ Windows 常駐程式。遊戲視窗位於前景時，程式會在視窗外緣顯
 
 商舖訂單製作 Bot 的啟動條件與逐步流程詳見 [商舖訂單製作Bot](docs/shop-orders-manufacture-bot.html)。
 
+商舖訂單製作完成 Bot 的點擊條件與冷卻規則詳見 [商舖訂單製作完成 Bot](docs/shop-orders-complete-bot.html)。
+
 ## 遊戲環境
 
 - 分辨率：1600X900

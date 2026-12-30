@@ -2,6 +2,7 @@ use crate::bot_action::BotAction;
 use crate::recognition::IconKind;
 use crate::resource_collection_bot::ResourceCollectionBot;
 use crate::shop_orders_bot::ShopOrdersBot;
+use crate::shop_orders_complete_bot::ShopOrdersCompleteBot;
 use crate::state::{Scenario, StateMachine};
 use std::time::{Duration, Instant};
 
@@ -123,6 +124,10 @@ impl MainBot {
             .iter()
             .any(|mark| mark.kind == IconKind::Manufacture);
         let has_empty_work_bar = state.marks().iter().any(|mark| mark.kind == IconKind::Tool);
+        let has_completed_work_bar = state
+            .marks()
+            .iter()
+            .any(|mark| mark.kind == IconKind::GeneralWorkBarComplete);
         if !has_manufacture || !has_empty_work_bar {
             self.shop_orders_entry_armed = true;
         }
@@ -151,13 +156,13 @@ impl MainBot {
         }
 
         if has_manufacture
-            && !has_empty_work_bar
+            && has_completed_work_bar
             && self.last_shop_orders_click.is_none_or(|last| {
                 now.saturating_duration_since(last) >= SHOP_ORDERS_CLICK_COOLDOWN
             })
         {
-            let mut flow = ShopOrdersBot::default();
-            let action = flow.click_mark(state, IconKind::GeneralWorkBarComplete);
+            let mut flow = ShopOrdersCompleteBot;
+            let action = flow.next_action(state);
             if action.is_some() {
                 self.last_shop_orders_click = Some(now);
             }
@@ -333,6 +338,32 @@ mod tests {
         assert_eq!(
             bot.next_action_at(&state, 500, start + Duration::from_secs(60)),
             first_step
+        );
+    }
+
+    #[test]
+    fn launches_completed_work_bar_bot_from_the_three_requested_markers() {
+        let start = Instant::now();
+        let mut bot = MainBot::default();
+        let mut state = StateMachine::default();
+        state.update_at(
+            vec![
+                mark(IconKind::ShopOrders, 10, 10, 80, 20),
+                mark(IconKind::Manufacture, 110, 20, 40, 30),
+                mark(IconKind::GeneralWorkBarComplete, 200, 120, 30, 10),
+            ],
+            start,
+        );
+        let expected = Some(BotAction::MouseClick { x: 215, y: 125 });
+        assert_eq!(bot.next_action_at(&state, 500, start), expected);
+        assert!(bot.active_shop_orders.is_none());
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(9)),
+            None
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(10)),
+            expected
         );
     }
 }

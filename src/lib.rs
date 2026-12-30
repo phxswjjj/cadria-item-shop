@@ -3,6 +3,7 @@ pub mod main_bot;
 pub mod recognition;
 pub mod resource_collection_bot;
 pub mod shop_orders_bot;
+pub mod shop_orders_complete_bot;
 pub mod state;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
