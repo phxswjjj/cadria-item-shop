@@ -19,7 +19,7 @@ Windows 常駐程式。遊戲視窗位於前景時，程式會在視窗外緣顯
 
 ## 執行
 
-在 PowerShell 執行 `cargo run --release`。預設比對包含 `Cadria` 的視窗標題，忽略大小寫。若遊戲標題不同，指定標題的一部分。
+在 PowerShell 執行 `cargo run --release`。預設比對包含 `Cadria Item Shop` 的視窗標題，忽略大小寫。若遊戲標題不同，指定標題的一部分。
 
 ```powershell
 cargo run --release -- --title "遊戲視窗標題"

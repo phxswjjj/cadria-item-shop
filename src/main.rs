@@ -3,9 +3,11 @@ use std::process::ExitCode;
 #[cfg(windows)]
 mod windows;
 
+const DEFAULT_WINDOW_TITLE: &str = "Cadria Item Shop";
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
-    let mut title = String::from("Cadria");
+    let mut title = String::from(DEFAULT_WINDOW_TITLE);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--title" => match args.next() {
@@ -17,7 +19,9 @@ fn main() -> ExitCode {
             },
             "--help" | "-h" => {
                 println!("Usage: cadria-item-shop [--title <window title substring>]");
-                println!("F12 exits. Caps Lock pauses the overlay. Default title: Cadria");
+                println!(
+                    "F12 exits. Caps Lock pauses the overlay. Default title: {DEFAULT_WINDOW_TITLE}"
+                );
                 return ExitCode::SUCCESS;
             }
             _ => {
