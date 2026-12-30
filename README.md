@@ -1,5 +1,7 @@
 # Cadria Item Shop
 
+所有技術文件請從 [文件索引](docs/index.html) 瀏覽。
+
 Windows 常駐程式。遊戲視窗位於前景時，程式會在視窗外緣顯示邊框，並框出符合工具圖示範本的位置。
 
 圖樣、搜尋範圍與辨識方式詳見 [圖示辨識指南](docs/recognition.html)。
