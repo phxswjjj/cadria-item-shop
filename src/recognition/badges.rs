@@ -9,7 +9,7 @@ pub(super) struct Badge {
 }
 
 const COMPLETE: Badge = Badge {
-    kind: IconKind::GeneralWorkBarComplete,
+    kind: IconKind::WorkBarComplete,
     width: 82,
     height: 30,
     pixels: include_bytes!("../../assets/general-work-bar-complete.bgra"),
@@ -502,7 +502,7 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
     if !valid_frame(pixels, width, height) {
         return Vec::new();
     }
-    if kind == IconKind::GeneralWorkBarComplete {
+    if kind == IconKind::WorkBarComplete {
         return find_complete(pixels, width, height);
     }
     let badge = match kind {
@@ -536,7 +536,7 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         return false;
     }
     let badge = match previous.kind {
-        IconKind::GeneralWorkBarComplete => &COMPLETE,
+        IconKind::WorkBarComplete => &COMPLETE,
         IconKind::CollectResourceAction => &COLLECT,
         IconKind::Faction => &FACTION,
         IconKind::GeneralManufacture => &GENERAL_MANUFACTURE,
@@ -805,7 +805,7 @@ mod tests {
     #[test]
     fn detects_completed_labels_in_game_screen() {
         let frame = include_bytes!("../../tests/fixtures/completed-work-bars-screen.bgra");
-        let found = find(frame, 753, 124, IconKind::GeneralWorkBarComplete);
+        let found = find(frame, 753, 124, IconKind::WorkBarComplete);
         assert_eq!(found.len(), 3, "{found:?}");
         for x in [16, 108, 201] {
             assert!(
@@ -903,7 +903,7 @@ mod tests {
             let target = badge.mark(
                 41,
                 29,
-                if badge.kind == IconKind::GeneralWorkBarComplete {
+                if badge.kind == IconKind::WorkBarComplete {
                     87
                 } else {
                     117
@@ -938,10 +938,10 @@ mod tests {
                 "{:?}: {found:?}",
                 badge.kind
             );
-            let other = if badge.kind == IconKind::GeneralWorkBarComplete {
+            let other = if badge.kind == IconKind::WorkBarComplete {
                 IconKind::CollectResourceAction
             } else {
-                IconKind::GeneralWorkBarComplete
+                IconKind::WorkBarComplete
             };
             assert!(find(&frame, width, height, other).is_empty());
         }

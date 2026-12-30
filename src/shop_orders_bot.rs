@@ -289,7 +289,7 @@ mod tests {
         state.update(vec![
             mark(IconKind::ShopOrders, 10, 10, 80, 20),
             mark(IconKind::Manufacture, 110, 20, 40, 30),
-            mark(IconKind::GeneralWorkBarComplete, 200, 120, 30, 10),
+            mark(IconKind::WorkBarComplete, 200, 120, 30, 10),
         ]);
 
         assert_eq!(bot.next_action_at(&state, Instant::now()), None);

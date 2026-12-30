@@ -3,11 +3,11 @@ use cadria_item_shop::bot_action::BotAction;
 use cadria_item_shop::main_bot::MainBot;
 use cadria_item_shop::recognition::{
     IconKind, IconMatch, classify_resource_at, completion_belongs_to_work_bar, find_back_icons,
-    find_collect_resource_icons, find_completed_general_work_bar_icons,
-    find_completed_general_work_bar_icons_at_width, find_deception_watch_icons,
-    find_empty_work_bar_icons, find_faction_icons, find_general_manufacture_icons,
-    find_go_town_icons, find_leave_icons, find_manufacture_execute_icons, find_manufacture_icons,
-    find_resource_icons, find_shop_orders_icons, verify_work_bar_at,
+    find_collect_resource_icons, find_completed_work_bar_icons,
+    find_completed_work_bar_icons_at_width, find_deception_watch_icons, find_empty_work_bar_icons,
+    find_faction_icons, find_general_manufacture_icons, find_go_town_icons, find_leave_icons,
+    find_manufacture_execute_icons, find_manufacture_icons, find_resource_icons,
+    find_shop_orders_icons, verify_work_bar_at,
 };
 use cadria_item_shop::state::{Scenario, StateMachine};
 use std::cell::RefCell;
@@ -1225,16 +1225,12 @@ pub fn run(title: &str) -> io::Result<()> {
                 preferred_width = 82;
                 misses = 20;
             }
-            let mut marks = find_completed_general_work_bar_icons_at_width(
-                &pixels,
-                width,
-                height,
-                preferred_width,
-            );
+            let mut marks =
+                find_completed_work_bar_icons_at_width(&pixels, width, height, preferred_width);
             if marks.is_empty() {
                 misses += 1;
                 if misses >= 20 {
-                    marks = find_completed_general_work_bar_icons(&pixels, width, height);
+                    marks = find_completed_work_bar_icons(&pixels, width, height);
                     misses = 0;
                 }
             }
@@ -1716,7 +1712,7 @@ mod tests {
         };
         let next = IconMatch { x: 125, ..empty };
         let complete = IconMatch {
-            kind: IconKind::GeneralWorkBarComplete,
+            kind: IconKind::WorkBarComplete,
             x: 30,
             y: 115,
             width: 82,

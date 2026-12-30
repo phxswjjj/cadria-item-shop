@@ -9,7 +9,7 @@ mod watch;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconKind {
     WorkBarEmpty,
-    GeneralWorkBarComplete,
+    WorkBarComplete,
     CollectResourceAction,
     Faction,
     Back,
@@ -29,7 +29,7 @@ impl IconKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::WorkBarEmpty => "作業欄(空)",
-            Self::GeneralWorkBarComplete => "一般作業欄(完成)",
+            Self::WorkBarComplete => "作業欄(完成)",
             Self::CollectResourceAction => "收取資源",
             Self::Faction => "勢力",
             Self::Back => "返回",
@@ -369,7 +369,7 @@ fn with_completed(
     height: usize,
     mut marks: Vec<IconMatch>,
 ) -> Vec<IconMatch> {
-    for complete in badges::find(pixels, width, height, IconKind::GeneralWorkBarComplete) {
+    for complete in badges::find(pixels, width, height, IconKind::WorkBarComplete) {
         marks.retain(|mark| {
             mark.kind != IconKind::WorkBarEmpty || !badges::belongs_to(*mark, complete)
         });
@@ -387,16 +387,12 @@ pub fn find_empty_work_bar_icons(pixels: &[u8], width: usize, height: usize) -> 
 }
 
 /// Find completion badges on a supplied frame or crop.
-pub fn find_completed_general_work_bar_icons(
-    pixels: &[u8],
-    width: usize,
-    height: usize,
-) -> Vec<IconMatch> {
-    badges::find(pixels, width, height, IconKind::GeneralWorkBarComplete)
+pub fn find_completed_work_bar_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    badges::find(pixels, width, height, IconKind::WorkBarComplete)
 }
 
 /// Search a known completion badge width while the UI scale is stable.
-pub fn find_completed_general_work_bar_icons_at_width(
+pub fn find_completed_work_bar_icons_at_width(
     pixels: &[u8],
     width: usize,
     height: usize,
@@ -475,7 +471,7 @@ pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: 
     }
     if matches!(
         previous.kind,
-        IconKind::GeneralWorkBarComplete
+        IconKind::WorkBarComplete
             | IconKind::CollectResourceAction
             | IconKind::Faction
             | IconKind::Back
@@ -690,7 +686,7 @@ pub fn classify_resource_at(
     }
     let previous_template = match previous.kind {
         IconKind::WorkBarEmpty
-        | IconKind::GeneralWorkBarComplete
+        | IconKind::WorkBarComplete
         | IconKind::CollectResourceAction
         | IconKind::Faction
         | IconKind::Back

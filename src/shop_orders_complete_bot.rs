@@ -15,7 +15,7 @@ impl ShopOrdersCompleteBot {
             return None;
         }
 
-        find_mark(state, IconKind::GeneralWorkBarComplete).map(click_center)
+        find_mark(state, IconKind::WorkBarComplete).map(click_center)
     }
 }
 
@@ -46,7 +46,7 @@ mod tests {
         state.update(vec![
             mark(IconKind::ShopOrders, 10, 10, 80, 20),
             mark(IconKind::Manufacture, 110, 20, 40, 30),
-            mark(IconKind::GeneralWorkBarComplete, 200, 120, 30, 10),
+            mark(IconKind::WorkBarComplete, 200, 120, 30, 10),
         ]);
 
         assert_eq!(
@@ -58,18 +58,12 @@ mod tests {
     #[test]
     fn requires_shop_orders_scenario_and_manufacture_marker() {
         let mut state = StateMachine::default();
-        state.update(vec![mark(
-            IconKind::GeneralWorkBarComplete,
-            200,
-            120,
-            30,
-            10,
-        )]);
+        state.update(vec![mark(IconKind::WorkBarComplete, 200, 120, 30, 10)]);
         assert_eq!(ShopOrdersCompleteBot.next_action(&state), None);
 
         state.update(vec![
             mark(IconKind::ShopOrders, 10, 10, 80, 20),
-            mark(IconKind::GeneralWorkBarComplete, 200, 120, 30, 10),
+            mark(IconKind::WorkBarComplete, 200, 120, 30, 10),
         ]);
         assert_eq!(ShopOrdersCompleteBot.next_action(&state), None);
     }

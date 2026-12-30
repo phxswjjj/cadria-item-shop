@@ -1,6 +1,5 @@
 use cadria_item_shop::recognition::{
-    IconKind, find_collect_resource_icons, find_completed_general_work_bar_icons,
-    find_work_bar_icons,
+    IconKind, find_collect_resource_icons, find_completed_work_bar_icons, find_work_bar_icons,
 };
 use std::hint::black_box;
 use std::time::Instant;
@@ -46,9 +45,9 @@ fn main() {
     for full in [true, false] {
         let start = Instant::now();
         let marks = if full {
-            black_box(find_completed_general_work_bar_icons(&frame, width, height))
+            black_box(find_completed_work_bar_icons(&frame, width, height))
         } else {
-            black_box(find_completed_general_work_bar_icons(
+            black_box(find_completed_work_bar_icons(
                 &frame[top * width * 4..],
                 width,
                 height - top,
@@ -74,7 +73,7 @@ fn main() {
             "general_ms={general_ms:.2} complete={} collect_ms={:.2} collect={}",
             general
                 .iter()
-                .filter(|m| m.kind == IconKind::GeneralWorkBarComplete)
+                .filter(|m| m.kind == IconKind::WorkBarComplete)
                 .count(),
             start.elapsed().as_secs_f64() * 1000.0,
             collect.len()

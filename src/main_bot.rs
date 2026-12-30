@@ -130,7 +130,7 @@ impl MainBot {
         let has_completed_work_bar = state
             .marks()
             .iter()
-            .any(|mark| mark.kind == IconKind::GeneralWorkBarComplete);
+            .any(|mark| mark.kind == IconKind::WorkBarComplete);
         if !has_manufacture || !has_empty_work_bar {
             self.shop_orders_entry_armed = true;
         }
@@ -353,7 +353,7 @@ mod tests {
             vec![
                 mark(IconKind::ShopOrders, 10, 10, 80, 20),
                 mark(IconKind::Manufacture, 110, 20, 40, 30),
-                mark(IconKind::GeneralWorkBarComplete, 200, 120, 30, 10),
+                mark(IconKind::WorkBarComplete, 200, 120, 30, 10),
             ],
             start,
         );
