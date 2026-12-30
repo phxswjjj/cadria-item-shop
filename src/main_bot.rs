@@ -71,7 +71,7 @@ impl MainBot {
             Some(Scenario::Shop) => self.start_resource_flow(state, screen_height, now),
             Some(Scenario::ShopOrders) => self.start_shop_orders_flow(state, now),
             Some(Scenario::Manufacture) => self.start_manufacture_action(state, now),
-            Some(Scenario::Faction) | None => {
+            Some(Scenario::Faction) | Some(Scenario::GeneralManufacture) | None => {
                 self.shop_orders_entry_armed = true;
                 None
             }
@@ -123,7 +123,10 @@ impl MainBot {
             .marks()
             .iter()
             .any(|mark| mark.kind == IconKind::Manufacture);
-        let has_empty_work_bar = state.marks().iter().any(|mark| mark.kind == IconKind::Tool);
+        let has_empty_work_bar = state
+            .marks()
+            .iter()
+            .any(|mark| mark.kind == IconKind::WorkBarEmpty);
         let has_completed_work_bar = state
             .marks()
             .iter()
@@ -266,7 +269,7 @@ mod tests {
             vec![
                 mark(IconKind::ShopOrders, 10, 10, 80, 20),
                 mark(IconKind::Manufacture, 110, 20, 40, 30),
-                mark(IconKind::Tool, 180, 100, 50, 60),
+                mark(IconKind::WorkBarEmpty, 180, 100, 50, 60),
             ],
             start,
         );
@@ -304,7 +307,7 @@ mod tests {
         let entry_markers = vec![
             mark(IconKind::ShopOrders, 10, 10, 80, 20),
             mark(IconKind::Manufacture, 110, 20, 40, 30),
-            mark(IconKind::Tool, 180, 100, 50, 60),
+            mark(IconKind::WorkBarEmpty, 180, 100, 50, 60),
         ];
         state.update_at(entry_markers.clone(), start);
         let first_step = Some(BotAction::MouseClick { x: 130, y: 35 });

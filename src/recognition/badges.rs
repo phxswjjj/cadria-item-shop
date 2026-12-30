@@ -29,6 +29,13 @@ const FACTION: Badge = Badge {
     pixels: include_bytes!("../../assets/faction.bgra"),
     sizes: &[81, 95, 108, 121, 135, 150, 169, 189, 216, 243],
 };
+const GENERAL_MANUFACTURE: Badge = Badge {
+    kind: IconKind::GeneralManufacture,
+    width: 157,
+    height: 133,
+    pixels: include_bytes!("../../assets/general-manufacture.bgra"),
+    sizes: &[94, 110, 126, 141, 157, 176, 196, 220, 251, 283],
+};
 const BACK: Badge = Badge {
     kind: IconKind::Back,
     width: 108,
@@ -106,7 +113,7 @@ pub(super) fn probes(
     let mut result = Vec::with_capacity(columns * rows);
     let spread = if badge.kind == IconKind::ManufactureExecute {
         0.98
-    } else if matches!(badge.kind, IconKind::Tool | IconKind::RobotWorkBarEmpty) {
+    } else if badge.kind == IconKind::WorkBarEmpty {
         0.96
     } else {
         0.8
@@ -501,6 +508,7 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
     let badge = match kind {
         IconKind::CollectResourceAction => &COLLECT,
         IconKind::Faction => &FACTION,
+        IconKind::GeneralManufacture => &GENERAL_MANUFACTURE,
         IconKind::Back => &BACK,
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
@@ -531,6 +539,7 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         IconKind::GeneralWorkBarComplete => &COMPLETE,
         IconKind::CollectResourceAction => &COLLECT,
         IconKind::Faction => &FACTION,
+        IconKind::GeneralManufacture => &GENERAL_MANUFACTURE,
         IconKind::Back => &BACK,
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
@@ -580,6 +589,19 @@ pub(super) fn belongs_to(empty: IconMatch, complete: IconMatch) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn general_manufacture_is_distinct_from_other_labels() {
+        for badge in [&FACTION, &MANUFACTURE, &MANUFACTURE_EXECUTE] {
+            let found = find(
+                badge.pixels,
+                badge.width,
+                badge.height,
+                IconKind::GeneralManufacture,
+            );
+            assert!(found.is_empty(), "{:?}: {found:?}", badge.kind);
+        }
+    }
 
     #[test]
     fn does_not_mark_cancel_as_leave_in_reported_screen() {
@@ -820,6 +842,7 @@ mod tests {
             (&COMPLETE, [49, 72, 87, 103, 123]),
             (&COLLECT, [66, 96, 117, 150, 165]),
             (&FACTION, [81, 108, 135, 169, 189]),
+            (&GENERAL_MANUFACTURE, [94, 126, 157, 196, 251]),
             (&BACK, [65, 90, 108, 135, 173]),
             (&MANUFACTURE, [95, 126, 158, 198, 253]),
             (&SHOP_ORDERS, [94, 126, 157, 196, 251]),
@@ -862,7 +885,7 @@ mod tests {
     #[test]
     fn completion_replaces_only_the_nearby_empty_work_bar() {
         let empty = IconMatch {
-            kind: IconKind::Tool,
+            kind: IconKind::WorkBarEmpty,
             x: 20,
             y: 10,
             width: 100,

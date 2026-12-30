@@ -1,6 +1,4 @@
-use cadria_item_shop::recognition::{
-    IconKind, IconMatch, find_general_work_bar_icons, find_tool_icons, verify_work_bar_at,
-};
+use cadria_item_shop::recognition::{IconKind, IconMatch, find_work_bar_icons, verify_work_bar_at};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -20,7 +18,7 @@ struct Fixture {
 fn main() {
     let fixtures = [
         Fixture {
-            kind: IconKind::Tool,
+            kind: IconKind::WorkBarEmpty,
             pixels: include_bytes!("../assets/tool-icon.bgra"),
             width: 123,
             height: 152,
@@ -29,7 +27,7 @@ fn main() {
             displayed_width: 123,
         },
         Fixture {
-            kind: IconKind::Tool,
+            kind: IconKind::WorkBarEmpty,
             pixels: include_bytes!("../assets/general-work-bar-empty-small.bgra"),
             width: 83,
             height: 103,
@@ -38,7 +36,7 @@ fn main() {
             displayed_width: 83,
         },
         Fixture {
-            kind: IconKind::Tool,
+            kind: IconKind::WorkBarEmpty,
             pixels: include_bytes!("../assets/general-work-bar-empty-compact.bgra"),
             width: 73,
             height: 91,
@@ -47,7 +45,7 @@ fn main() {
             displayed_width: 69,
         },
         Fixture {
-            kind: IconKind::RobotWorkBarEmpty,
+            kind: IconKind::WorkBarEmpty,
             pixels: include_bytes!("../assets/robot-work-bar-empty.bgra"),
             width: 119,
             height: 150,
@@ -97,7 +95,7 @@ fn main() {
         });
     }
     if std::env::args().any(|arg| arg == "--verify") {
-        let found = find_tool_icons(&frame, WIDTH, HEIGHT);
+        let found = find_work_bar_icons(&frame, WIDTH, HEIGHT);
         for mark in found {
             let width = mark.width + 6;
             let height = mark.height + 6;
@@ -143,17 +141,9 @@ fn main() {
             } {
                 let start = Instant::now();
                 let mut found = if full {
-                    black_box(find_general_work_bar_icons(
-                        black_box(&frame),
-                        WIDTH,
-                        HEIGHT,
-                    ))
+                    black_box(find_work_bar_icons(black_box(&frame), WIDTH, HEIGHT))
                 } else {
-                    black_box(find_general_work_bar_icons(
-                        black_box(crop),
-                        WIDTH,
-                        HEIGHT - top,
-                    ))
+                    black_box(find_work_bar_icons(black_box(crop), WIDTH, HEIGHT - top))
                 };
                 let elapsed = start.elapsed();
                 if !full {
@@ -164,7 +154,7 @@ fn main() {
                 let hits = expected
                     .iter()
                     .filter(|target| {
-                        target.kind == IconKind::Tool
+                        target.kind == IconKind::WorkBarEmpty
                             && found.iter().any(|mark| {
                                 mark.kind == target.kind
                                     && mark.x.abs_diff(target.x) <= 5
@@ -184,7 +174,7 @@ fn main() {
     }
     for run in 0..7 {
         let start = Instant::now();
-        let found = black_box(find_tool_icons(black_box(&frame), WIDTH, HEIGHT));
+        let found = black_box(find_work_bar_icons(black_box(&frame), WIDTH, HEIGHT));
         let elapsed = start.elapsed();
         let hits = expected
             .iter()

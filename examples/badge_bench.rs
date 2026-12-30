@@ -1,6 +1,6 @@
 use cadria_item_shop::recognition::{
     IconKind, find_collect_resource_icons, find_completed_general_work_bar_icons,
-    find_general_work_bar_icons,
+    find_work_bar_icons,
 };
 use std::hint::black_box;
 use std::time::Instant;
@@ -62,7 +62,7 @@ fn main() {
     }
     for _ in 0..3 {
         let start = Instant::now();
-        let general = black_box(find_general_work_bar_icons(
+        let general = black_box(find_work_bar_icons(
             &frame[top * width * 4..],
             width,
             height - top,

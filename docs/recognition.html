@@ -82,6 +82,16 @@
       <h2>搜尋範圍</h2>
       <div class="grid regions">
         <article class="region">
+          <svg viewBox="0 0 240 140" role="img" aria-label="遊戲視窗左上方為一般製造搜尋區域">
+            <rect x="1" y="1" width="238" height="138" rx="8" fill="#aebbc8" fill-opacity=".22" stroke="#8295a6"/>
+            <path d="M1 9 Q1 1 9 1 H60 V42 H1Z" fill="#1596a0" fill-opacity=".5"/>
+            <path d="M60 1 V42 H1" stroke="#007d88" stroke-dasharray="5 3" fill="none"/>
+            <text x="30" y="27" text-anchor="middle" font-size="13" fill="#123842" font-weight="700">左上</text>
+          </svg>
+          <h3>一般製造</h3>
+          <p>與勢力共用左上方搜尋區域，寬 25%、高 30%，每邊至少 256 像素。</p>
+        </article>
+        <article class="region">
           <svg viewBox="0 0 240 140" role="img" aria-label="遊戲視窗上方中央為商鋪訂單搜尋區域">
             <rect x="1" y="1" width="238" height="138" rx="8" fill="#aebbc8" fill-opacity=".22" stroke="#8295a6"/>
             <path d="M72 1 H168 V35 H72Z" fill="#1596a0" fill-opacity=".5"/>
@@ -122,11 +132,11 @@
           <p>視窗右上方，寬與高各取 35%，每邊至少 256 像素，最大不超過視窗。</p>
         </article>
         <article class="region">
-          <svg viewBox="0 0 240 140" role="img" aria-label="機器人作業欄及收取資源搜尋整個遊戲視窗">
+          <svg viewBox="0 0 240 140" role="img" aria-label="作業欄、道具及收取資源搜尋整個遊戲視窗">
             <rect x="1" y="1" width="238" height="138" rx="8" fill="#1596a0" fill-opacity=".5" stroke="#8295a6"/>
             <text x="120" y="75" text-anchor="middle" font-size="15" fill="#123842" font-weight="700">整個視窗</text>
           </svg>
-          <h3>機器人與收取資源</h3>
+          <h3>作業欄、道具與收取資源</h3>
           <p>這些圖樣搜尋整個遊戲視窗。</p>
         </article>
         <article class="region">
@@ -156,6 +166,22 @@
       <h2>圖片範本</h2>
       <p class="muted">點選圖片可開啟原始 PNG。程式內嵌對應的 BGRA 檔案進行比對。</p>
       <div class="grid cards">
+        <article>
+          <figure>
+            <div class="picture"><a href="../assets/deception-watch.png"><img src="../assets/deception-watch.png" alt="欺詐懷錶道具範例"></a></div>
+            <h3>道具-欺詐懷錶</h3>
+            <figcaption>以 82 × 22 像素標題為比對範本</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>整個視窗</dd><dt>特殊作法</dt><dd>以白色標題文字的形狀比對多種尺寸，避開會變動的等級與資源數量。標框涵蓋標題。</dd></dl>
+        </article>
+        <article>
+          <figure>
+            <div class="picture"><a href="../assets/general-manufacture.png"><img src="../assets/general-manufacture.png" alt="一般製造圓形圖示"></a></div>
+            <h3>一般製造</h3>
+            <figcaption>157 × 133 像素</figcaption>
+          </figure>
+          <dl><dt>範圍</dt><dd>左上方 25% 寬、30% 高，每邊至少 256 像素</dd><dt>特殊作法</dt><dd>比對圖示與文字。找到時切換至「一般製造」情境，圖示消失後重新判定情境。</dd></dl>
+        </article>
         <article>
           <figure>
             <div class="picture"><a href="../assets/leave.png"><img src="../assets/leave.png" alt="紅色離開按鈕"></a></div>
@@ -202,11 +228,12 @@
               <a href="../assets/tool-icon.png"><img src="../assets/tool-icon.png" alt="123 × 152 一般作業欄空欄位"></a>
               <a href="../assets/general-work-bar-empty-small.png"><img src="../assets/general-work-bar-empty-small.png" alt="83 × 103 空欄位"></a>
               <a href="../assets/general-work-bar-empty-compact.png"><img src="../assets/general-work-bar-empty-compact.png" alt="73 × 91 空欄位"></a>
+              <a href="../assets/robot-work-bar-empty.png"><img src="../assets/robot-work-bar-empty.png" alt="119 × 150 空欄位"></a>
             </div>
-            <h3>一般作業欄(空)</h3>
-            <figcaption>123 × 152、83 × 103、73 × 91 像素</figcaption>
+            <h3>作業欄(空)</h3>
+            <figcaption>123 × 152、83 × 103、73 × 91、119 × 150 像素</figcaption>
           </figure>
-          <dl><dt>範圍</dt><dd>底部 30%</dd><dt>特殊作法</dt><dd>多尺寸範本、金色右邊框預篩、取樣比對，並與機器人範本比較。</dd></dl>
+          <dl><dt>範圍</dt><dd>整個視窗，底部 30% 額外快速搜尋</dd><dt>特殊作法</dt><dd>所有空欄位範本共用金色右邊框預篩與取樣比對，統一標記為「作業欄(空)」。重疊結果只顯示一次。</dd></dl>
         </article>
         <article>
           <figure>
@@ -215,14 +242,6 @@
             <figcaption>82 × 30 像素</figcaption>
           </figure>
           <dl><dt>範圍</dt><dd>底部 30%</dd><dt>特殊作法</dt><dd>先比對文字與描邊的 8 個取樣點，再做細部比對。標框涵蓋文字圖樣。</dd></dl>
-        </article>
-        <article>
-          <figure>
-            <div class="picture"><a href="../assets/robot-work-bar-empty.png"><img src="../assets/robot-work-bar-empty.png" alt="機器人作業欄空欄位"></a></div>
-            <h3>機器人作業欄(空)</h3>
-            <figcaption>119 × 150 像素</figcaption>
-          </figure>
-          <dl><dt>範圍</dt><dd>整個視窗</dd><dt>特殊作法</dt><dd>與一般空欄位共用作業欄比對流程，依較佳的範本分數分類。</dd></dl>
         </article>
         <article>
           <figure>
@@ -270,7 +289,7 @@
       <h2>辨識與標記方式</h2>
       <ol>
         <li><strong>擷取畫面</strong>　Windows 取得前景視窗邊界，依圖示類型擷取整個視窗或指定區域。畫面以由上至下的 BGRA 像素交給辨識器。</li>
-        <li><strong>搜尋作業欄</strong>　先檢查右側金色邊框，再用多尺寸的粗略取樣篩選位置。候選位置經細部比對與尺寸調整後，與一般及機器人範本比較。</li>
+        <li><strong>搜尋作業欄</strong>　先檢查右側金色邊框，再用多尺寸的粗略取樣篩選位置。候選位置經細部比對與尺寸調整後，與所有空欄位範本比較。</li>
         <li><strong>搜尋完成狀態</strong>　以文字和描邊的 8 個固定取樣點預篩，至少 6 點符合後再做細部比對。先搜尋已知寬度，連續 20 次未找到時重新搜尋其他尺寸；視窗尺寸改變時重設。</li>
         <li><strong>搜尋資源按鈕</strong>　先檢查金色圓框與灰色中央，再比較兩種箭頭。候選需通過分數門檻，且兩種狀態分數要有足夠差距。</li>
         <li><strong>更新標記</strong>　將區域內座標換回視窗座標，使用青色框與名稱顯示。找到完成標記時，抑制同一作業欄的空欄位標記。</li>
@@ -284,11 +303,11 @@
         <table>
           <thead><tr><th>圖示</th><th>新位置搜尋間隔</th><th>已找到位置</th></tr></thead>
           <tbody>
-            <tr><td>一般作業欄(空)</td><td>100 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>作業欄(空)</td><td>底部 100 ms，全視窗 500 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>一般作業欄(完成)</td><td>100 ms</td><td>事件迴圈複查；另外記住最近使用的寬度</td></tr>
-            <tr><td>機器人作業欄(空)</td><td>500 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>收取資源</td><td>200 ms</td><td>獨立搜尋整個視窗，事件迴圈複查</td></tr>
-            <tr><td>返回、GO城鎮、勢力</td><td>100 ms</td><td>事件迴圈複查</td></tr>
+            <tr><td>道具-欺詐懷錶</td><td>200 ms</td><td>共用收取資源的畫面擷取，獨立搜尋並複查標題</td></tr>
+            <tr><td>返回、GO城鎮、勢力、一般製造</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>製造</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>製造(執行)</td><td>100 ms</td><td>事件迴圈複查</td></tr>
             <tr><td>離開</td><td>100 ms</td><td>事件迴圈複查</td></tr>

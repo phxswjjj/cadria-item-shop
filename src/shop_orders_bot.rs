@@ -75,7 +75,7 @@ impl ShopOrdersBot {
 
     fn shop_orders_action(&mut self, state: &StateMachine, now: Instant) -> Option<BotAction> {
         let manufacture = find_mark(state, IconKind::Manufacture);
-        let has_empty_work_bar = find_mark(state, IconKind::Tool).is_some();
+        let has_empty_work_bar = find_mark(state, IconKind::WorkBarEmpty).is_some();
         if manufacture.is_none() || !has_empty_work_bar {
             self.manufacture_entry_armed = true;
         }
@@ -212,7 +212,7 @@ mod tests {
             vec![
                 mark(IconKind::ShopOrders, 10, 10, 80, 20),
                 mark(IconKind::Manufacture, 110, 20, 40, 30),
-                mark(IconKind::Tool, 180, 100, 50, 60),
+                mark(IconKind::WorkBarEmpty, 180, 100, 50, 60),
             ],
             start,
         );
@@ -260,7 +260,7 @@ mod tests {
             vec![
                 mark(IconKind::ShopOrders, 10, 10, 80, 20),
                 mark(IconKind::Manufacture, 110, 20, 40, 30),
-                mark(IconKind::Tool, 180, 100, 50, 60),
+                mark(IconKind::WorkBarEmpty, 180, 100, 50, 60),
             ],
             start,
         );
@@ -304,7 +304,7 @@ mod tests {
             vec![
                 mark(IconKind::ShopOrders, 10, 10, 80, 20),
                 mark(IconKind::Manufacture, 110, 20, 40, 30),
-                mark(IconKind::Tool, 180, 100, 50, 60),
+                mark(IconKind::WorkBarEmpty, 180, 100, 50, 60),
             ],
             start,
         );

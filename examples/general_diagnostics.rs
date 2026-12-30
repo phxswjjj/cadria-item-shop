@@ -1,4 +1,4 @@
-use cadria_item_shop::recognition::{IconKind, find_general_work_bar_icons, verify_work_bar_at};
+use cadria_item_shop::recognition::{IconKind, find_work_bar_icons, verify_work_bar_at};
 
 fn main() {
     let templates = [
@@ -54,15 +54,16 @@ fn main() {
                         }
                     }
                 }
-                let found = find_general_work_bar_icons(&frame, width, height);
+                let found = find_work_bar_icons(&frame, width, height);
                 let detected = found.iter().any(|m| {
-                    m.kind == IconKind::Tool
+                    m.kind == IconKind::WorkBarEmpty
                         && m.x.abs_diff(left) <= 6
                         && m.y.abs_diff(top) <= 6
                         && m.width.abs_diff(size) <= size / 8
                 });
                 let verified = found.iter().any(|mark| {
-                    mark.kind == IconKind::Tool && verify_work_bar_at(&frame, width, height, *mark)
+                    mark.kind == IconKind::WorkBarEmpty
+                        && verify_work_bar_at(&frame, width, height, *mark)
                 });
                 if !detected || !verified {
                     failed += 1;
