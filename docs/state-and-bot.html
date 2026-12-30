@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>狀態機與 Bot 規則 · Cadria Item Shop</title>
+  <title>狀態機與 MainBot 規則 · Cadria Item Shop</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -53,12 +53,13 @@
   <header>
     <div>
       <p class="eyebrow">CADRIA ITEM SHOP · 技術文件</p>
-      <h1>狀態機與 Bot 規則</h1>
+      <h1>狀態機與 MainBot 規則</h1>
       <p class="sub">說明標示位置保存、遊戲情境判斷，以及目前自動滑鼠操作的觸發條件。</p>
     </div>
     <nav aria-label="文件導覽">
       <a href="#flow">資料流程</a><a href="#scenarios">情境判斷</a>
       <a href="#bot-rules">Bot 操作</a><a href="#timing">冷卻與時間</a>
+      <a href="shop-orders-manufacture-bot.html">商舖訂單製作Bot 流程</a>
     </nav>
   </header>
   <main>
@@ -74,8 +75,8 @@
           <p><code>StateMachine</code> 保存目前可見標示的位置，並只保留一個作用中的情境。一般情境由標示更新，製造情境則由 Bot 進入並限時維持。</p>
         </article>
         <article>
-          <h3>Bot</h3>
-          <p><code>Bot</code> 讀取狀態機中的情境和標示，符合規則時產生滑鼠或鍵盤操作，再由 Windows 執行器送出輸入。</p>
+          <h3>MainBot</h3>
+          <p><code>MainBot</code> 只處理一般店舖資源標示。商舖訂單與製造流程由獨立的 <code>ShopOrdersBot</code> 負責，兩者產生的輸入都交由 Windows 執行器送出。</p>
         </article>
       </div>
     </section>
@@ -89,15 +90,15 @@
             <tr><td><span class="tag">店舖</span></td><td>目前標示中有 <code>GO城鎮</code></td><td>對應 <code>Scenario::Shop</code></td></tr>
             <tr><td><span class="tag">勢力</span></td><td>目前標示中有 <code>勢力</code></td><td>對應 <code>Scenario::Faction</code></td></tr>
             <tr><td><span class="tag">商舖訂單</span></td><td>目前標示中有 <code>商舖訂單</code></td><td>對應 <code>Scenario::ShopOrders</code></td></tr>
-            <tr><td><span class="tag">製造</span></td><td>Bot 在商舖訂單情境中點擊製造標示後進入</td><td>對應 <code>Scenario::Manufacture</code>，維持 1 分鐘後退出並回到標示判定的情境</td></tr>
+            <tr><td><span class="tag">製造</span></td><td><code>ShopOrdersBot</code> 在商舖訂單流程中進入</td><td>對應 <code>Scenario::Manufacture</code>，維持 1 分鐘後退出並回到標示判定的情境</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="note">情境只會有一種。一般標示同時命中時，以「商舖訂單」優先於「勢力」，「勢力」優先於「店舖」。Bot 從商舖訂單進入「製造」後，製造情境會暫時覆蓋標示判定，滿 1 分鐘後再依目前標示切換回一般情境。</p>
+      <p class="note">情境只會有一種。一般標示同時命中時，以「商舖訂單」優先於「勢力」，「勢力」優先於「店舖」。ShopOrdersBot 從商舖訂單進入「製造」後，製造情境會暫時覆蓋標示判定，滿 1 分鐘後再依目前標示切換回一般情境。</p>
     </section>
 
     <section id="bot-rules">
-      <h2>Bot 操作規則</h2>
+      <h2>MainBot 與 ShopOrdersBot 操作規則</h2>
       <div class="table-wrap panel">
         <table>
           <thead><tr><th>情境與標示</th><th>操作</th><th>冷卻時間</th></tr></thead>
@@ -113,9 +114,19 @@
               <td>1 小時</td>
             </tr>
             <tr>
-              <td>商舖訂單 + <code>製造</code> + <code>一般作業欄(空)</code></td>
-              <td>左鍵點擊 <code>製造</code> 標示中心。</td>
-              <td>10 秒</td>
+              <td>商舖訂單製作Bot 啟動條件<br>商舖訂單 + <code>製造</code> + <code>一般作業欄(空)</code></td>
+              <td>左鍵點擊 <code>一般作業欄(空)</code> 中心。接著在 2 秒內尋找 <code>離開</code> 或 <code>製造(執行)</code>。找到 <code>離開</code> 就點擊並結束本次流程，找到 <code>製造(執行)</code> 就繼續。</td>
+              <td>再次啟動間隔 10 秒</td>
+            </tr>
+            <tr>
+              <td>商舖訂單製作Bot 第二步</td>
+              <td>在 2 秒內尋找 <code>收取資源</code>，找到就點擊。等待時間到仍未找到時，繼續下一步。</td>
+              <td>單次流程</td>
+            </tr>
+            <tr>
+              <td>商舖訂單製作Bot 最後一步</td>
+              <td>在 5 秒內尋找 <code>製造(執行)</code>，找到就點擊。逾時則結束本次流程。</td>
+              <td>單次流程</td>
             </tr>
             <tr>
               <td>商舖訂單 + <code>製造</code></td>
@@ -135,7 +146,7 @@
           </tbody>
         </table>
       </div>
-      <p class="note">向下移動耗時 2 秒。若展開與關閉標示同時存在，Bot 先檢查展開標示。商舖訂單情境若同時有空欄和完成標示，先點製造標示。商舖訂單的兩種點擊共用 10 秒冷卻。製造情境中，延遲的製造(執行)點擊優先於收取資源點擊。每次狀態更新最多產生一個操作。</p>
+      <p class="note">向下移動耗時 2 秒。若展開與關閉標示同時存在，MainBot 先檢查展開標示。商舖訂單製作Bot 每次流程最多執行一次，並依序處理空作業欄、離開或製造(執行)、收取資源、製造(執行)。每次狀態更新最多產生一個操作。</p>
     </section>
 
     <section id="timing">
@@ -143,13 +154,13 @@
       <article>
         <ul>
           <li>每項操作各自計算冷卻時間，執行其中一項不會延後其他操作。</li>
-          <li>冷卻從 Bot 產生操作時開始計算，標示短暫消失不會重設冷卻。</li>
-          <li>Bot 在遊戲視窗位於前景且程式處於執行狀態時檢查規則。</li>
+          <li>冷卻從對應 Bot 產生操作時開始計算，標示短暫消失不會重設冷卻。</li>
+          <li>MainBot 與 ShopOrdersBot 在遊戲視窗位於前景且程式處於執行狀態時檢查規則。</li>
           <li>冷卻狀態只存在於程式執行期間，重新啟動後會重新計時。</li>
         </ul>
       </article>
     </section>
-    <footer>相關程式位於 <code>src/state.rs</code>、<code>src/bot.rs</code> 與 <code>src/windows.rs</code>。</footer>
+    <footer>相關程式位於 <code>src/state.rs</code>、<code>src/main_bot.rs</code>、<code>src/shop_orders_bot.rs</code> 與 <code>src/windows.rs</code>。</footer>
   </main>
 </body>
 </html>

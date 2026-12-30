@@ -6,6 +6,8 @@ Windows 常駐程式。遊戲視窗位於前景時，程式會在視窗外緣顯
 
 狀態機、情境判斷與 Bot 操作條件詳見 [狀態機與 Bot 規則](docs/state-and-bot.html)。
 
+商舖訂單製作 Bot 的啟動條件與逐步流程詳見 [商舖訂單製作Bot](docs/shop-orders-manufacture-bot.html)。
+
 ## 遊戲環境
 
 - 分辨率：1600X900
