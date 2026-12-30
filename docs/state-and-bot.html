@@ -60,7 +60,8 @@
       <a href="index.html">文件索引</a>
       <a href="#flow">資料流程</a><a href="#scenarios">情境判斷</a>
       <a href="#managed-bots">MainBot 管理的 Bot</a>
-      <a href="#bot-rules">Bot 操作</a><a href="#timing">冷卻與時間</a>
+      <a href="#status-display">畫面狀態</a><a href="#bot-rules">Bot 操作</a>
+      <a href="#timing">冷卻與時間</a>
       <a href="resource-collection-bot.html">一般資源收取 Bot</a>
       <a href="shop-orders-manufacture-bot.html">商舖訂單製作Bot 流程</a>
     </nav>
@@ -126,6 +127,18 @@
         </table>
       </div>
       <p class="note">情境只會有一種。一般標示同時命中時，以「商舖訂單」優先於「勢力」，「勢力」優先於「店舖」。ShopOrdersBot 從商舖訂單進入「製造」後，製造情境會暫時覆蓋標示判定，滿 1 分鐘後再依目前標示切換回一般情境。</p>
+    </section>
+
+    <section id="status-display">
+      <h2>畫面狀態顯示</h2>
+      <article>
+        <ul>
+          <li>目前情境或流程 Bot 名稱顯示在遊戲視窗左上方，靠近視窗標題的位置。</li>
+          <li>有持續執行中的流程 Bot 時，優先顯示 Bot 名稱。目前多步驟流程執行期間會顯示 <code>ShopOrdersBot</code>。</li>
+          <li>流程 Bot 結束後，顯示狀態切回目前情境名稱，例如「店舖」、「商舖訂單」或「製造」。沒有作用中情境時顯示「無」。</li>
+          <li>單次操作 Bot 完成操作後就會結束，因此畫面不會持續顯示它的名稱。</li>
+        </ul>
+      </article>
     </section>
 
     <section id="bot-rules">
