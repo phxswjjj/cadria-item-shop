@@ -71,6 +71,13 @@ const MANUFACTURE_EXECUTE: Badge = Badge {
     pixels: include_bytes!("../../assets/manufacture-execute.bgra"),
     sizes: &[94, 110, 125, 140, 156, 174, 195, 218, 250],
 };
+const MANUFACTURE_DIAMOND: Badge = Badge {
+    kind: IconKind::ManufactureDiamond,
+    width: 156,
+    height: 76,
+    pixels: include_bytes!("../../assets/manufacture-diamond.bgra"),
+    sizes: &[94, 110, 125, 140, 156, 174, 195, 218, 250],
+};
 const LEAVE: Badge = Badge {
     kind: IconKind::Leave,
     width: 191,
@@ -196,6 +203,30 @@ fn execution_hint_probes(width: usize, height: usize) -> Vec<Probe> {
         .into_iter()
         .filter(|p| p.x * 100 / width >= 80 && p.y * 100 / height <= 40)
         .collect()
+}
+
+fn diamond_text_probes(width: usize, height: usize) -> Vec<Probe> {
+    probes(&MANUFACTURE_DIAMOND, width, height, 40, 20)
+        .into_iter()
+        .filter(|p| {
+            (48..=88).contains(&(p.x * 100 / width)) && (20..=80).contains(&(p.y * 100 / height))
+        })
+        .collect()
+}
+
+// The blue gem distinguishes this button from other gold manufacture buttons.
+fn has_diamond(pixels: &[u8], stride: usize, x: usize, y: usize, w: usize, h: usize) -> bool {
+    let mut blue = 0usize;
+    let mut total = 0usize;
+    for dy in h * 15 / 100..h * 80 / 100 {
+        for dx in w * 10 / 100..w * 45 / 100 {
+            let p = ((y + dy) * stride + x + dx) * 4;
+            let (b, g, r) = (pixels[p], pixels[p + 1], pixels[p + 2]);
+            blue += usize::from(b > r.saturating_add(20) && b > 130 && b.saturating_add(15) >= g);
+            total += 1;
+        }
+    }
+    total > 0 && blue * 5 >= total
 }
 
 // Red dialog buttons share a background. Compare the white glyphs separately.
@@ -356,6 +387,8 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
                 (badge.kind == IconKind::Manufacture).then(|| manufacture_text_probes(w, rh));
             let hint =
                 (badge.kind == IconKind::ManufactureExecute).then(|| execution_hint_probes(w, rh));
+            let diamond_text =
+                (badge.kind == IconKind::ManufactureDiamond).then(|| diamond_text_probes(w, rh));
             let left = cx.saturating_sub(w / 2);
             let top = cy.saturating_sub(rh / 2);
             for yy in top.saturating_sub(3)..=top.saturating_add(3).min(height - rh) {
@@ -373,8 +406,18 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
                     {
                         continue;
                     }
+                    if diamond_text
+                        .as_ref()
+                        .is_some_and(|text| score(pixels, width, xx, yy, text, 24) == u32::MAX)
+                    {
+                        continue;
+                    }
                     if error != u32::MAX
                         && best.is_none_or(|(old, _, _, _)| error < old)
+                        && (badge.kind != IconKind::ManufactureDiamond
+                            || has_diamond(pixels, width, xx, yy, w, rh))
+                        && (badge.kind != IconKind::Manufacture
+                            || !has_diamond(pixels, width, xx, yy, w, rh))
                         && (badge.kind != IconKind::Leave
                             || leave_glyph_similarity(pixels, width, xx, yy, w, rh) >= 70)
                     {
@@ -514,6 +557,7 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
         IconKind::ManufactureExecute => &MANUFACTURE_EXECUTE,
+        IconKind::ManufactureDiamond => &MANUFACTURE_DIAMOND,
         IconKind::Leave => &LEAVE,
         _ => return Vec::new(),
     };
@@ -545,6 +589,7 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
         IconKind::ManufactureExecute => &MANUFACTURE_EXECUTE,
+        IconKind::ManufactureDiamond => &MANUFACTURE_DIAMOND,
         IconKind::Leave => &LEAVE,
         _ => return false,
     };
@@ -553,6 +598,8 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         .then(|| manufacture_text_probes(previous.width, previous.height));
     let hint = (previous.kind == IconKind::ManufactureExecute)
         .then(|| execution_hint_probes(previous.width, previous.height));
+    let diamond_text = (previous.kind == IconKind::ManufactureDiamond)
+        .then(|| diamond_text_probes(previous.width, previous.height));
     for y in
         previous.y.saturating_sub(2)..=previous.y.saturating_add(2).min(height - previous.height)
     {
@@ -560,12 +607,19 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
             previous.x.saturating_sub(2)..=previous.x.saturating_add(2).min(width - previous.width)
         {
             if score(pixels, width, x, y, &fine, 20) != u32::MAX
+                && (previous.kind != IconKind::ManufactureDiamond
+                    || has_diamond(pixels, width, x, y, previous.width, previous.height))
+                && (previous.kind != IconKind::Manufacture
+                    || !has_diamond(pixels, width, x, y, previous.width, previous.height))
                 && text
                     .as_ref()
                     .is_none_or(|text| score(pixels, width, x, y, text, 24) != u32::MAX)
                 && hint
                     .as_ref()
                     .is_none_or(|hint| score(pixels, width, x, y, hint, 24) != u32::MAX)
+                && diamond_text
+                    .as_ref()
+                    .is_none_or(|text| score(pixels, width, x, y, text, 24) != u32::MAX)
                 && (previous.kind != IconKind::Leave
                     || leave_glyph_similarity(pixels, width, x, y, previous.width, previous.height)
                         >= 70)
@@ -633,6 +687,62 @@ mod tests {
         }
         assert!(!verify(&blank, 191, 75, found[0]));
         assert!(find(&blank, 191, 75, IconKind::Leave).is_empty());
+    }
+
+    #[test]
+    fn diamond_button_is_distinct_from_regular_manufacture() {
+        let found = find(
+            MANUFACTURE_DIAMOND.pixels,
+            156,
+            76,
+            IconKind::ManufactureDiamond,
+        );
+        assert_eq!(found, vec![MANUFACTURE_DIAMOND.mark(0, 0, 156)]);
+        assert!(verify(MANUFACTURE_DIAMOND.pixels, 156, 76, found[0]));
+        assert!(find(MANUFACTURE_DIAMOND.pixels, 156, 76, IconKind::Manufacture).is_empty());
+        assert!(find(MANUFACTURE.pixels, 158, 57, IconKind::ManufactureDiamond).is_empty());
+        let mut without_gem = MANUFACTURE_DIAMOND.pixels.to_vec();
+        for y in 0..76 {
+            for x in 0..72 {
+                let p = (y * 156 + x) * 4;
+                without_gem[p..p + 3].copy_from_slice(&[20, 160, 240]);
+            }
+        }
+        assert!(!verify(&without_gem, 156, 76, found[0]));
+        assert!(find(&without_gem, 156, 76, IconKind::ManufactureDiamond).is_empty());
+        let mut without_text = MANUFACTURE_DIAMOND.pixels.to_vec();
+        for y in 19..62 {
+            for x in 76..140 {
+                let p = (y * 156 + x) * 4;
+                let source = (y * 156 + 145) * 4;
+                without_text.copy_within(source..source + 4, p);
+            }
+        }
+        assert!(!verify(&without_text, 156, 76, found[0]));
+        assert!(find(&without_text, 156, 76, IconKind::ManufactureDiamond).is_empty());
+    }
+
+    #[test]
+    fn diamond_button_survives_resizing() {
+        for size in [125, 174, 218] {
+            let h = MANUFACTURE_DIAMOND.height(size);
+            let (width, height) = (300, 140);
+            let mut frame = vec![32; width * height * 4];
+            for y in 0..h {
+                for x in 0..size {
+                    let src = ((y * 76 / h) * 156 + x * 156 / size) * 4;
+                    let dst = ((y + 15) * width + x + 20) * 4;
+                    frame[dst..dst + 4].copy_from_slice(&MANUFACTURE_DIAMOND.pixels[src..src + 4]);
+                }
+            }
+            let found = find(&frame, width, height, IconKind::ManufactureDiamond);
+            assert!(
+                found.iter().any(|m| m.x.abs_diff(20) <= 3
+                    && m.y.abs_diff(15) <= 3
+                    && m.width.abs_diff(size) <= 6),
+                "size={size}: {found:?}"
+            );
+        }
     }
 
     #[test]

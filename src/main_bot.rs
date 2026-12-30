@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 const RESOURCE_CLICK_COOLDOWN: Duration = Duration::from_secs(60);
 const RESOURCE_MOVE_COOLDOWN: Duration = Duration::from_secs(60 * 60);
 const SHOP_ORDERS_CLICK_COOLDOWN: Duration = Duration::from_secs(10);
-const MANUFACTURE_CLICK_COOLDOWN: Duration = Duration::from_secs(60);
+const MANUFACTURE_FLOW_COOLDOWN: Duration = Duration::from_secs(10);
 const MANUFACTURE_INITIAL_WAIT: Duration = Duration::from_secs(2);
 const MANUFACTURE_EXECUTE_COOLDOWN: Duration = Duration::from_secs(10);
 const MANUFACTURE_RESOURCE_COOLDOWN: Duration = Duration::from_secs(60);
@@ -21,7 +21,7 @@ pub struct MainBot {
     last_resource_click: Option<Instant>,
     last_resource_move: Option<Instant>,
     last_shop_orders_click: Option<Instant>,
-    last_manufacture_click: Option<Instant>,
+    last_manufacture_flow_completed: Option<Instant>,
     last_manufacture_execute_click: Option<Instant>,
     last_manufacture_resource_click: Option<Instant>,
     shop_orders_entry_armed: bool,
@@ -34,7 +34,7 @@ impl Default for MainBot {
             last_resource_click: None,
             last_resource_move: None,
             last_shop_orders_click: None,
-            last_manufacture_click: None,
+            last_manufacture_flow_completed: None,
             last_manufacture_execute_click: None,
             last_manufacture_resource_click: None,
             shop_orders_entry_armed: true,
@@ -63,6 +63,8 @@ impl MainBot {
             let action = flow.next_action_at(state, now);
             if flow.is_running() {
                 self.active_shop_orders = Some(flow);
+            } else {
+                self.last_manufacture_flow_completed = Some(now);
             }
             return action;
         }
@@ -138,9 +140,9 @@ impl MainBot {
         if has_manufacture
             && has_empty_work_bar
             && self.shop_orders_entry_armed
-            && self.last_manufacture_click.is_none_or(|last| {
-                now.saturating_duration_since(last) >= MANUFACTURE_CLICK_COOLDOWN
-            })
+            && self
+                .last_manufacture_flow_completed
+                .is_none_or(|last| now.saturating_duration_since(last) >= MANUFACTURE_FLOW_COOLDOWN)
             && self.last_shop_orders_click.is_none_or(|last| {
                 now.saturating_duration_since(last) >= SHOP_ORDERS_CLICK_COOLDOWN
             })
@@ -149,9 +151,6 @@ impl MainBot {
             self.last_shop_orders_click = Some(now);
             let mut flow = ShopOrdersBot::default();
             let action = flow.next_action_at(state, now);
-            if matches!(action, Some(BotAction::MouseClick { .. })) {
-                self.last_manufacture_click = Some(now);
-            }
             if flow.is_running() {
                 self.active_shop_orders = Some(flow);
             }
@@ -300,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn manufacture_marker_cooldown_starts_when_the_first_step_clicks_it() {
+    fn manufacture_flow_cooldown_starts_after_the_flow_finishes() {
         let start = Instant::now();
         let mut bot = MainBot::default();
         let mut state = StateMachine::default();
@@ -335,11 +334,11 @@ mod tests {
             None
         );
         assert_eq!(
-            bot.next_action_at(&state, 500, start + Duration::from_secs(59)),
+            bot.next_action_at(&state, 500, start + Duration::from_millis(12_999)),
             None
         );
         assert_eq!(
-            bot.next_action_at(&state, 500, start + Duration::from_secs(60)),
+            bot.next_action_at(&state, 500, start + Duration::from_secs(13)),
             first_step
         );
     }

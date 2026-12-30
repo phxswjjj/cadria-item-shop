@@ -17,6 +17,7 @@ pub enum IconKind {
     ShopOrders,
     GoTown,
     ManufactureExecute,
+    ManufactureDiamond,
     Leave,
     GeneralManufacture,
     DeceptionWatch,
@@ -37,6 +38,7 @@ impl IconKind {
             Self::ShopOrders => "商鋪訂單",
             Self::GoTown => "GO城鎮",
             Self::ManufactureExecute => "製造(執行)",
+            Self::ManufactureDiamond => "製造(鑽石)",
             Self::Leave => "離開",
             Self::GeneralManufacture => "一般製造",
             Self::DeceptionWatch => "道具-欺詐懷錶",
@@ -459,6 +461,15 @@ pub fn find_manufacture_execute_icons(
     badges::find(pixels, width, height, IconKind::ManufactureExecute)
 }
 
+/// Find manufacture buttons with a diamond icon.
+pub fn find_manufacture_diamond_icons(
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+) -> Vec<IconMatch> {
+    badges::find(pixels, width, height, IconKind::ManufactureDiamond)
+}
+
 /// Find leave buttons in a supplied frame or crop.
 pub fn find_leave_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
     badges::find(pixels, width, height, IconKind::Leave)
@@ -479,6 +490,7 @@ pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: 
             | IconKind::ShopOrders
             | IconKind::GoTown
             | IconKind::ManufactureExecute
+            | IconKind::ManufactureDiamond
             | IconKind::Leave
             | IconKind::GeneralManufacture
     ) {
@@ -694,6 +706,7 @@ pub fn classify_resource_at(
         | IconKind::ShopOrders
         | IconKind::GoTown
         | IconKind::ManufactureExecute
+        | IconKind::ManufactureDiamond
         | IconKind::Leave
         | IconKind::DeceptionWatch
         | IconKind::GeneralManufacture => {
@@ -868,6 +881,7 @@ pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> 
         .chain(find_deception_watch_icons(pixels, width, height))
         .chain(find_back_icons(pixels, width, height))
         .chain(find_manufacture_execute_icons(pixels, width, height))
+        .chain(find_manufacture_diamond_icons(pixels, width, height))
         .chain(find_leave_icons(pixels, width, height))
         .chain(find_manufacture_icons(pixels, width, height))
         .chain(find_shop_orders_icons(pixels, width, height))

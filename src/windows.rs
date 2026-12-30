@@ -6,8 +6,8 @@ use cadria_item_shop::recognition::{
     find_collect_resource_icons, find_completed_work_bar_icons,
     find_completed_work_bar_icons_at_width, find_deception_watch_icons, find_empty_work_bar_icons,
     find_faction_icons, find_general_manufacture_icons, find_go_town_icons, find_leave_icons,
-    find_manufacture_execute_icons, find_manufacture_icons, find_resource_icons,
-    find_shop_orders_icons, verify_work_bar_at,
+    find_manufacture_diamond_icons, find_manufacture_execute_icons, find_manufacture_icons,
+    find_resource_icons, find_shop_orders_icons, verify_work_bar_at,
 };
 use cadria_item_shop::state::{Scenario, StateMachine};
 use std::cell::RefCell;
@@ -978,6 +978,7 @@ enum ScanResult {
     ShopOrders(u64, Vec<IconMatch>),
     GoTown(u64, Vec<IconMatch>),
     ManufactureExecute(u64, Vec<IconMatch>),
+    ManufactureDiamond(u64, Vec<IconMatch>),
     Leave(u64, Vec<IconMatch>),
     DeceptionWatch(u64, Vec<IconMatch>),
 }
@@ -1200,6 +1201,16 @@ pub fn run(title: &str) -> io::Result<()> {
             {
                 break;
             }
+            let mut diamonds = find_manufacture_diamond_icons(&pixels, width, height);
+            for mark in &mut diamonds {
+                mark.y += offset_y;
+            }
+            if general_results
+                .send(ScanResult::ManufactureDiamond(generation, diamonds))
+                .is_err()
+            {
+                break;
+            }
             let mut marks = find_empty_work_bar_icons(&pixels, width, height);
             for mark in &mut marks {
                 mark.y += offset_y;
@@ -1316,6 +1327,7 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut shop_orders_marks = Vec::new();
     let mut go_town_marks = Vec::new();
     let mut execute_marks = Vec::new();
+    let mut diamond_marks = Vec::new();
     let mut leave_marks = Vec::new();
     let mut resource_tracks: Vec<ResourceTrack> = Vec::new();
     let mut general_pending = false;
@@ -1375,6 +1387,7 @@ pub fn run(title: &str) -> io::Result<()> {
             shop_orders_marks.clear();
             go_town_marks.clear();
             execute_marks.clear();
+            diamond_marks.clear();
             leave_marks.clear();
             resource_tracks.clear();
             previous_bounds = bounds;
@@ -1458,6 +1471,11 @@ pub fn run(title: &str) -> io::Result<()> {
                         execute_marks = found;
                     }
                 }
+                ScanResult::ManufactureDiamond(result_generation, found) => {
+                    if result_generation == generation {
+                        diamond_marks = found;
+                    }
+                }
                 ScanResult::Leave(result_generation, found) => {
                     if result_generation == generation {
                         leave_marks = found;
@@ -1500,6 +1518,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 shop_orders_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 go_town_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 execute_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                diamond_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 leave_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 let mut visible_marks =
                     merge_work_bar_marks(&general_marks, &full_work_bar_marks, &completed_marks);
@@ -1512,10 +1531,14 @@ pub fn run(title: &str) -> io::Result<()> {
                     !execute_marks
                         .iter()
                         .any(|&execute| same_resource_position(mark, execute))
+                        && !diamond_marks
+                            .iter()
+                            .any(|&diamond| same_resource_position(mark, diamond))
                 }));
                 visible_marks.extend_from_slice(&shop_orders_marks);
                 visible_marks.extend_from_slice(&go_town_marks);
                 visible_marks.extend_from_slice(&execute_marks);
+                visible_marks.extend_from_slice(&diamond_marks);
                 visible_marks.extend_from_slice(&leave_marks);
                 visible_marks.extend(
                     resource_tracks
@@ -1549,6 +1572,7 @@ pub fn run(title: &str) -> io::Result<()> {
                     } else {
                         general_marks.clear();
                         execute_marks.clear();
+                        diamond_marks.clear();
                         leave_marks.clear();
                     }
                 }
