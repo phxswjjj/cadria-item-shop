@@ -99,6 +99,13 @@ const WAR_SUBMIT: Badge = Badge {
     pixels: include_bytes!("../../assets/war-submit.bgra"),
     sizes: &[86, 101, 115, 130, 144, 161, 180, 202, 230, 260],
 };
+const SUBMIT: Badge = Badge {
+    kind: IconKind::Submit,
+    width: 161,
+    height: 62,
+    pixels: include_bytes!("../../assets/submit.bgra"),
+    sizes: &[97, 113, 129, 145, 161, 180, 202, 228, 260],
+};
 const SHOP_ORDERS: Badge = Badge {
     kind: IconKind::ShopOrders,
     width: 157,
@@ -325,6 +332,7 @@ fn label_glyph_similarity(
     let (left, top, right, bottom) = match badge.kind {
         IconKind::Leave => (58, 18, 134, 65),
         IconKind::War => (25, 48, 165, 115),
+        IconKind::Submit => (35, 10, 126, 52),
         _ => (55, 20, 140, 70),
     };
     for py in top * h / badge.height..bottom * h / badge.height {
@@ -550,6 +558,8 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
                             || close_cross_similarity(pixels, width, xx, yy, w, rh) >= 70)
                         && (badge.kind != IconKind::WarSubmit
                             || submit_glyph_similarity(pixels, width, xx, yy, w, rh) >= 70)
+                        && (badge.kind != IconKind::Submit
+                            || label_glyph_similarity(pixels, width, xx, yy, w, rh, badge) >= 80)
                         && (!matches!(
                             badge.kind,
                             IconKind::Leave | IconKind::Reconnect | IconKind::War
@@ -691,6 +701,7 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
         IconKind::Reconnect => &RECONNECT,
         IconKind::War => &WAR,
         IconKind::WarSubmit => &WAR_SUBMIT,
+        IconKind::Submit => &SUBMIT,
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
@@ -764,6 +775,7 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         IconKind::WarManufacture => &WAR_MANUFACTURE,
         IconKind::War => &WAR,
         IconKind::WarSubmit => &WAR_SUBMIT,
+        IconKind::Submit => &SUBMIT,
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
         IconKind::ManufactureExecute => &MANUFACTURE_EXECUTE,
@@ -804,6 +816,16 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
                         previous.width,
                         previous.height,
                     ) >= 70)
+                && (previous.kind != IconKind::Submit
+                    || label_glyph_similarity(
+                        pixels,
+                        width,
+                        x,
+                        y,
+                        previous.width,
+                        previous.height,
+                        badge,
+                    ) >= 80)
                 && text
                     .as_ref()
                     .is_none_or(|text| score(pixels, width, x, y, text, 24) != u32::MAX)
@@ -1008,6 +1030,49 @@ mod tests {
         }
         assert!(submit_glyph_similarity(&frame, 144, 0, 0, 144, 54) >= 70);
         assert!(verify(&frame, 144, 54, WAR_SUBMIT.mark(0, 0, 144)));
+    }
+
+    #[test]
+    fn submit_button_is_distinct_from_war_quantity_button() {
+        let found = find(SUBMIT.pixels, 161, 62, IconKind::Submit);
+        assert_eq!(found, vec![SUBMIT.mark(0, 0, 161)]);
+        assert!(verify(SUBMIT.pixels, 161, 62, found[0]));
+        assert!(find(WAR_SUBMIT.pixels, 144, 54, IconKind::Submit).is_empty());
+        assert!(find(RECONNECT.pixels, 195, 89, IconKind::Submit).is_empty());
+        let mut blank = SUBMIT.pixels.to_vec();
+        for y in 10..52 {
+            for x in 35..126 {
+                let dest = (y * 161 + x) * 4;
+                let source = (y * 161 + 140) * 4;
+                blank.copy_within(source..source + 4, dest);
+            }
+        }
+        assert!(!verify(&blank, 161, 62, found[0]));
+        assert!(find(&blank, 161, 62, IconKind::Submit).is_empty());
+    }
+
+    #[test]
+    fn submit_button_survives_resizing() {
+        for size in [129, 180, 228] {
+            let h = SUBMIT.height(size);
+            let (width, height) = (290, 130);
+            let mut frame = vec![32; width * height * 4];
+            for y in 0..h {
+                for x in 0..size {
+                    let src =
+                        ((y * SUBMIT.height / h) * SUBMIT.width + x * SUBMIT.width / size) * 4;
+                    let dest = ((y + 12) * width + x + 19) * 4;
+                    frame[dest..dest + 4].copy_from_slice(&SUBMIT.pixels[src..src + 4]);
+                }
+            }
+            let found = find(&frame, width, height, IconKind::Submit);
+            assert!(
+                found.iter().any(|m| m.x.abs_diff(19) <= 3
+                    && m.y.abs_diff(12) <= 3
+                    && m.width.abs_diff(size) <= 6),
+                "size={size}: {found:?}"
+            );
+        }
     }
 
     #[test]
