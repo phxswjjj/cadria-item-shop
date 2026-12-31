@@ -4,6 +4,7 @@ use crate::resource_collection_bot::ResourceCollectionBot;
 use crate::shop_orders_bot::ShopOrdersBot;
 use crate::shop_orders_complete_bot::ShopOrdersCompleteBot;
 use crate::state::{Scenario, StateMachine};
+use crate::top_focus_bot::TopFocusBot;
 use std::time::{Duration, Instant};
 
 const RESOURCE_CLICK_COOLDOWN: Duration = Duration::from_secs(60);
@@ -17,6 +18,7 @@ const MANUFACTURE_RESOURCE_COOLDOWN: Duration = Duration::from_secs(60);
 /// Selects and launches one complete flow bot at a time.
 #[derive(Debug)]
 pub struct MainBot {
+    top_focus: TopFocusBot,
     active_shop_orders: Option<ShopOrdersBot>,
     last_resource_click: Option<Instant>,
     last_resource_move: Option<Instant>,
@@ -37,6 +39,7 @@ pub struct BotCommand {
 impl Default for MainBot {
     fn default() -> Self {
         Self {
+            top_focus: TopFocusBot::default(),
             active_shop_orders: None,
             last_resource_click: None,
             last_resource_move: None,
@@ -50,6 +53,22 @@ impl Default for MainBot {
 }
 
 impl MainBot {
+    /// Let the managed TopFocusBot decide whether a focus attempt may start.
+    pub fn should_focus_window(&mut self, foreground_matches: bool, input_idle: Duration) -> bool {
+        self.should_focus_window_at(foreground_matches, input_idle, Instant::now())
+    }
+
+    /// Deterministic focus-rule variant for tests and time-aware callers.
+    pub fn should_focus_window_at(
+        &mut self,
+        foreground_matches: bool,
+        input_idle: Duration,
+        now: Instant,
+    ) -> bool {
+        self.top_focus
+            .should_focus_at(foreground_matches, input_idle, now)
+    }
+
     /// Return the name of the currently retained flow bot, if one is running.
     pub fn active_bot_name(&self) -> Option<&'static str> {
         self.active_shop_orders.as_ref().map(|_| "ShopOrdersBot")
@@ -277,6 +296,25 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn manages_top_focus_bot_conditions_and_cooldown() {
+        let start = Instant::now();
+        let mut bot = MainBot::default();
+        assert!(!bot.should_focus_window_at(true, Duration::from_secs(601), start));
+        assert!(!bot.should_focus_window_at(false, Duration::from_secs(600), start));
+        assert!(bot.should_focus_window_at(false, Duration::from_secs(601), start));
+        assert!(!bot.should_focus_window_at(
+            false,
+            Duration::from_secs(601),
+            start + Duration::from_secs(599)
+        ));
+        assert!(bot.should_focus_window_at(
+            false,
+            Duration::from_secs(601),
+            start + Duration::from_secs(600)
+        ));
     }
 
     #[test]

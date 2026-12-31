@@ -6,6 +6,7 @@ pub mod resource_collection_bot;
 pub mod shop_orders_bot;
 pub mod shop_orders_complete_bot;
 pub mod state;
+pub mod top_focus_bot;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeState {

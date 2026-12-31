@@ -25,6 +25,13 @@ use std::time::{Duration, Instant};
 type Handle = *mut c_void;
 type WindowProc = unsafe extern "system" fn(Handle, u32, usize, isize) -> isize;
 type HookProc = unsafe extern "system" fn(i32, usize, isize) -> isize;
+type EnumWindowsProc = unsafe extern "system" fn(Handle, isize) -> i32;
+
+#[repr(C)]
+struct LastInputInfo {
+    size: u32,
+    time: u32,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -148,6 +155,8 @@ unsafe extern "system" {
     fn SetWindowRgn(window: Handle, region: Handle, redraw: i32) -> i32;
     fn ShowWindow(window: Handle, command: i32) -> i32;
     fn GetForegroundWindow() -> Handle;
+    fn EnumWindows(callback: Option<EnumWindowsProc>, parameter: isize) -> i32;
+    fn SetForegroundWindow(window: Handle) -> i32;
     fn IsWindowVisible(window: Handle) -> i32;
     fn IsIconic(window: Handle) -> i32;
     fn GetWindowTextLengthW(window: Handle) -> i32;
@@ -223,6 +232,8 @@ unsafe extern "system" {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> Handle;
+    fn GetTickCount() -> u32;
+    fn GetLastInputInfo(info: *mut LastInputInfo) -> i32;
 }
 
 #[allow(non_snake_case)]
@@ -250,6 +261,7 @@ const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
 const WS_POPUP: u32 = 0x8000_0000;
 const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
+const SW_RESTORE: i32 = 9;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const BORDER: i32 = 3;
 const LABEL_PADDING: i32 = 4;
@@ -729,6 +741,77 @@ fn foreground_bounds(title: &str, overlay: Handle) -> Option<Rect> {
             return None;
         }
         Some(rect)
+    }
+}
+
+fn window_title_matches(window: Handle, title: &str) -> bool {
+    unsafe {
+        if window.is_null() || IsWindowVisible(window) == 0 {
+            return false;
+        }
+        let length = GetWindowTextLengthW(window);
+        if length <= 0 {
+            return false;
+        }
+        let mut text = vec![0u16; length as usize + 1];
+        let count = GetWindowTextW(window, text.as_mut_ptr(), length + 1);
+        count > 0
+            && String::from_utf16_lossy(&text[..count as usize])
+                .to_lowercase()
+                .contains(title)
+    }
+}
+
+struct WindowSearch<'a> {
+    title: &'a str,
+    excluded: Handle,
+    found: Handle,
+}
+
+unsafe extern "system" fn find_matching_window(window: Handle, parameter: isize) -> i32 {
+    let search = unsafe { &mut *(parameter as *mut WindowSearch<'_>) };
+    if window != search.excluded && window_title_matches(window, search.title) {
+        search.found = window;
+        0
+    } else {
+        1
+    }
+}
+
+fn find_game_window(title: &str, excluded: Handle) -> Handle {
+    let mut search = WindowSearch {
+        title,
+        excluded,
+        found: null_mut(),
+    };
+    unsafe { EnumWindows(Some(find_matching_window), (&mut search as *mut _) as isize) };
+    search.found
+}
+
+fn input_idle_duration() -> Option<Duration> {
+    unsafe {
+        let mut info = LastInputInfo {
+            size: size_of::<LastInputInfo>() as u32,
+            time: 0,
+        };
+        if GetLastInputInfo(&mut info) == 0 {
+            return None;
+        }
+        Some(Duration::from_millis(
+            GetTickCount().wrapping_sub(info.time) as u64,
+        ))
+    }
+}
+
+fn focus_matching_window(window: Handle) {
+    if window.is_null() {
+        return;
+    }
+    unsafe {
+        if IsIconic(window) != 0 {
+            ShowWindow(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window);
     }
 }
 
@@ -1407,6 +1490,20 @@ pub fn run(title: &str) -> io::Result<()> {
         );
         if state == RuntimeState::Stopped {
             break;
+        }
+        if state == RuntimeState::Running
+            && let Some(idle) = input_idle_duration()
+        {
+            let foreground_matches = window_title_matches(unsafe { GetForegroundWindow() }, &title);
+            if main_bot.should_focus_window(foreground_matches, idle) {
+                let target = find_game_window(&title, overlay.window);
+                if !target.is_null() {
+                    focus_matching_window(target);
+                    tracing::info!("TopFocusBot brought the matching game window forward");
+                } else {
+                    tracing::debug!("TopFocusBot found no matching visible game window");
+                }
+            }
         }
         let bounds = if state == RuntimeState::Running {
             foreground_bounds(&title, overlay.window)

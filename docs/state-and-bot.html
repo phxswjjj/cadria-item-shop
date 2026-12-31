@@ -60,6 +60,7 @@
       <a href="index.html">文件索引</a>
       <a href="#flow">資料流程</a><a href="#scenarios">情境判斷</a>
       <a href="#managed-bots">MainBot 管理的 Bot</a>
+      <a href="#top-focus">前景視窗</a>
       <a href="#status-display">畫面狀態</a><a href="#bot-rules">Bot 操作</a>
       <a href="#timing">冷卻與時間</a>
       <a href="resource-collection-bot.html">一般資源收取 Bot</a>
@@ -111,6 +112,23 @@
         </table>
       </div>
       <p class="note">情境只有一種，因此 MainBot 同一時間只會推進一個流程。冷卻計時與是否建立流程 Bot 由 MainBot 管理；實際操作由對應流程 Bot 產生，再交給 Windows 執行器送出。</p>
+    </section>
+
+    <section id="top-focus">
+      <h2>TopFocusBot 前景視窗流程</h2>
+      <p><code>TopFocusBot</code> 由 <code>MainBot</code> 持有並管理觸發條件與冷卻，不依賴遊戲情境或畫面標示。Windows 主迴圈在一般遊戲畫面辨識之前提供目前前景視窗與系統輸入閒置狀態，MainBot 再委派 TopFocusBot 判斷是否啟動。符合條件後，Windows 執行器負責尋找與切換視窗。</p>
+      <div class="table-wrap panel">
+        <table>
+          <thead><tr><th>順序</th><th>條件或操作</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>若目前前景視窗標題包含設定的視窗標題字串，流程結束。</td></tr>
+            <tr><td>2</td><td>使用 Windows 的最後輸入時間檢查鍵盤與滑鼠閒置時間。必須超過 10 分鐘才繼續，剛好 10 分鐘仍會結束流程。</td></tr>
+            <tr><td>3</td><td>列舉可見視窗，尋找標題包含設定字串的視窗。找到最小化視窗時先還原，再呼叫 Windows API 嘗試將它帶到前景。</td></tr>
+            <tr><td>4</td><td>每次嘗試後冷卻 10 分鐘。即使沒有找到符合條件的視窗，該次嘗試也會啟動冷卻。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">此流程只在程式執行狀態檢查，Caps Lock 暫停時不執行。Windows 可能因前景視窗啟用限制而拒絕切換，因此呼叫帶到前景後仍應以實際桌面行為確認結果。</p>
     </section>
 
     <section id="scenarios">
@@ -201,12 +219,12 @@
           <li>每項操作各自計算冷卻時間，執行其中一項不會延後其他操作。</li>
           <li>冷卻從對應 Bot 產生操作時開始計算，標示短暫消失不會重設冷卻。</li>
           <li>MainBot 只在條件成立時建立流程 Bot。單次操作完成後立即丟棄流程 Bot，多步驟的 ShopOrdersBot 則在流程結束時丟棄。</li>
-          <li>MainBot 與 ShopOrdersBot 在遊戲視窗位於前景且程式處於執行狀態時檢查規則。</li>
+          <li>MainBot 與遊戲操作 Bot 在遊戲視窗位於前景且程式處於執行狀態時檢查遊戲操作規則。TopFocusBot 由 MainBot 管理，Windows 主迴圈在程式執行狀態下、一般遊戲視窗判斷之前提供前景與閒置狀態。</li>
           <li>冷卻狀態只存在於程式執行期間，重新啟動後會重新計時。</li>
         </ul>
       </article>
     </section>
-    <footer>相關程式位於 <code>src/state.rs</code>、<code>src/main_bot.rs</code>、<code>src/resource_collection_bot.rs</code>、<code>src/shop_orders_bot.rs</code>、<code>src/bot_action.rs</code> 與 <code>src/windows.rs</code>。</footer>
+    <footer>相關程式位於 <code>src/state.rs</code>、<code>src/main_bot.rs</code>、<code>src/top_focus_bot.rs</code>、<code>src/resource_collection_bot.rs</code>、<code>src/shop_orders_bot.rs</code>、<code>src/bot_action.rs</code> 與 <code>src/windows.rs</code>。</footer>
   </main>
 </body>
 </html>
