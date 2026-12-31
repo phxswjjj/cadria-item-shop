@@ -1,4 +1,5 @@
 use crate::bot_action::BotAction;
+use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -10,6 +11,48 @@ use tracing_appender::non_blocking::WorkerGuard;
 static LOG_GUARD: OnceLock<WorkerGuard> = OnceLock::new();
 
 struct DatedLogWriter;
+
+struct LocalTimer;
+
+impl tracing_subscriber::fmt::time::FormatTime for LocalTimer {
+    fn format_time(&self, writer: &mut tracing_subscriber::fmt::format::Writer<'_>) -> fmt::Result {
+        #[cfg(windows)]
+        {
+            let local_time = windows_local_time();
+            std::fmt::Write::write_fmt(
+                writer,
+                format_args!(
+                    "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
+                    local_time.year,
+                    local_time.month,
+                    local_time.day,
+                    local_time.hour,
+                    local_time.minute,
+                    local_time.second,
+                    local_time.milliseconds
+                ),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default();
+            let seconds = now.as_secs() % 86_400;
+            std::fmt::Write::write_fmt(
+                writer,
+                format_args!(
+                    "{} {:02}:{:02}:{:02}.{:03} UTC",
+                    utc_date(SystemTime::now()),
+                    seconds / 3_600,
+                    (seconds / 60) % 60,
+                    seconds % 60,
+                    now.subsec_millis()
+                ),
+            )
+        }
+    }
+}
 
 impl Write for DatedLogWriter {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
@@ -46,6 +89,15 @@ unsafe extern "system" {
 
 #[cfg(windows)]
 fn local_date() -> String {
+    let local_time = windows_local_time();
+    format!(
+        "{:04}-{:02}-{:02}",
+        local_time.year, local_time.month, local_time.day
+    )
+}
+
+#[cfg(windows)]
+fn windows_local_time() -> WindowsSystemTime {
     let mut local_time = WindowsSystemTime {
         year: 0,
         month: 0,
@@ -57,10 +109,7 @@ fn local_date() -> String {
         milliseconds: 0,
     };
     unsafe { GetLocalTime(&mut local_time) };
-    format!(
-        "{:04}-{:02}-{:02}",
-        local_time.year, local_time.month, local_time.day
-    )
+    local_time
 }
 
 #[cfg(not(windows))]
@@ -98,6 +147,7 @@ pub fn initialize() {
     let (writer, guard) = tracing_appender::non_blocking(DatedLogWriter);
     if tracing_subscriber::fmt()
         .with_writer(writer)
+        .with_timer(LocalTimer)
         .with_ansi(false)
         .try_init()
         .is_ok()
