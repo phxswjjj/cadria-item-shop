@@ -143,7 +143,10 @@ impl MainBot {
             Some(Scenario::Shop) => self.start_resource_flow(state, screen_height, now),
             Some(Scenario::ShopOrders) => self.start_shop_orders_flow(state, now),
             Some(Scenario::Manufacture) => self.start_manufacture_action(state, now),
-            Some(Scenario::Faction) | Some(Scenario::GeneralManufacture) | None => {
+            Some(Scenario::Faction)
+            | Some(Scenario::FactionWar)
+            | Some(Scenario::GeneralManufacture)
+            | None => {
                 self.shop_orders_entry_armed = true;
                 None
             }

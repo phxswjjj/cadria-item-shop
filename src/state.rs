@@ -11,6 +11,7 @@ pub enum Scenario {
     ShopOrders,
     Manufacture,
     GeneralManufacture,
+    FactionWar,
 }
 
 /// Keeps the latest marker positions and the single active game situation.
@@ -30,6 +31,11 @@ impl StateMachine {
     /// Deterministic update variant for tests and time-aware callers.
     pub fn update_at(&mut self, marks: Vec<IconMatch>, now: Instant) {
         self.marks = marks;
+        if self.has_marker(IconKind::War) {
+            self.scenario = Some(Scenario::FactionWar);
+            self.scenario_started_at = None;
+            return;
+        }
         if self.has_marker(IconKind::GeneralManufacture) {
             self.scenario = Some(Scenario::GeneralManufacture);
             self.scenario_started_at = None;
@@ -144,6 +150,18 @@ mod tests {
             vec![mark(IconKind::Faction, 80, 12)],
             start + Duration::from_secs(2),
         );
+        assert_eq!(state.scenario(), Some(Scenario::Faction));
+    }
+
+    #[test]
+    fn war_emblem_selects_faction_war_until_removed() {
+        let mut state = StateMachine::default();
+        state.update(vec![
+            mark(IconKind::Faction, 0, 0),
+            mark(IconKind::War, 5, 5),
+        ]);
+        assert_eq!(state.scenario(), Some(Scenario::FactionWar));
+        state.update(vec![mark(IconKind::Faction, 0, 0)]);
         assert_eq!(state.scenario(), Some(Scenario::Faction));
     }
 

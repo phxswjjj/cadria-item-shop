@@ -64,6 +64,41 @@ const MANUFACTURE: Badge = Badge {
     pixels: include_bytes!("../../assets/manufacture.bgra"),
     sizes: &[95, 111, 126, 142, 158, 176, 198, 221, 253, 285],
 };
+const WAR_HEADING: Badge = Badge {
+    kind: IconKind::WarManufacture,
+    width: 100,
+    height: 49,
+    pixels: include_bytes!("../../assets/war-heading.bgra"),
+    sizes: &[60, 72, 82, 92, 100, 112, 125, 142, 160],
+};
+const WAR_HEADING_ALT: Badge = Badge {
+    kind: IconKind::WarManufacture,
+    width: 100,
+    height: 49,
+    pixels: include_bytes!("../../assets/war-heading-alt.bgra"),
+    sizes: &[60, 72, 82, 92, 100, 112, 125, 142, 160],
+};
+const WAR: Badge = Badge {
+    kind: IconKind::War,
+    width: 189,
+    height: 135,
+    pixels: include_bytes!("../../assets/war.bgra"),
+    sizes: &[113, 132, 151, 170, 189, 212, 236, 265, 302, 340],
+};
+const WAR_MANUFACTURE: Badge = Badge {
+    kind: IconKind::WarManufacture,
+    width: 144,
+    height: 54,
+    pixels: include_bytes!("../../assets/war-manufacture.bgra"),
+    sizes: &[86, 101, 115, 130, 144, 161, 180, 202, 230, 260],
+};
+const WAR_SUBMIT: Badge = Badge {
+    kind: IconKind::WarSubmit,
+    width: 144,
+    height: 54,
+    pixels: include_bytes!("../../assets/war-submit.bgra"),
+    sizes: &[86, 101, 115, 130, 144, 161, 180, 202, 230, 260],
+};
 const SHOP_ORDERS: Badge = Badge {
     kind: IconKind::ShopOrders,
     width: 157,
@@ -287,10 +322,10 @@ fn label_glyph_similarity(
     let mut expected = [0u32; 2];
     let mut actual = 0u32;
     let mut shared = [0u32; 2];
-    let (left, top, right, bottom) = if badge.kind == IconKind::Leave {
-        (58, 18, 134, 65)
-    } else {
-        (55, 20, 140, 70)
+    let (left, top, right, bottom) = match badge.kind {
+        IconKind::Leave => (58, 18, 134, 65),
+        IconKind::War => (25, 48, 165, 115),
+        _ => (55, 20, 140, 70),
     };
     for py in top * h / badge.height..bottom * h / badge.height {
         for px in left * w / badge.width..right * w / badge.width {
@@ -316,6 +351,43 @@ fn label_glyph_similarity(
         .map(|i| 200 * shared[i] / (expected[i] + actual).max(1))
         .max()
         .unwrap_or(0)
+}
+
+// The quantity after 提交 changes. Compare only the two characters, allowing
+// their position to shift as the suffix changes width.
+fn submit_glyph_similarity(
+    pixels: &[u8],
+    stride: usize,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+) -> u32 {
+    let mut best = 0;
+    for shift in std::iter::once(0).chain((-20i32..=20).step_by(2).filter(|&s| s != 0)) {
+        let (mut expected, mut actual, mut shared) = (0u32, 0u32, 0u32);
+        for sy in 12..43 {
+            for sx in 32..81 {
+                let tx = ((sx as i32 + shift) * w as i32 / WAR_SUBMIT.width as i32) as usize;
+                let ty = sy * h / WAR_SUBMIT.height;
+                if tx >= w || ty >= h {
+                    continue;
+                }
+                let source = (sy * WAR_SUBMIT.width + sx) * 4;
+                let dest = ((y + ty) * stride + x + tx) * 4;
+                let a = is_label_white(&WAR_SUBMIT.pixels[source..source + 3]);
+                let b = is_label_white(&pixels[dest..dest + 3]);
+                expected += u32::from(a);
+                actual += u32::from(b);
+                shared += u32::from(a && b);
+            }
+        }
+        best = best.max(200 * shared / (expected + actual).max(1));
+        if best >= 95 {
+            break;
+        }
+    }
+    best
 }
 
 // Reject most screen positions using a few widely spaced samples.
@@ -393,15 +465,15 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
                 // highest-contrast template pair may fall on that changing edge.
                 if !matches!(
                     badge.kind,
-                    IconKind::ShopOrders | IconKind::CollectResourceAction
+                    IconKind::ShopOrders | IconKind::CollectResourceAction | IconKind::WarSubmit
                 ) && !may_match(pixels, width, x, y, &coarse, pair)
                 {
                     continue;
                 }
-                let coarse_limit = if badge.kind == IconKind::CollectResourceAction {
-                    40
-                } else {
-                    65
+                let coarse_limit = match badge.kind {
+                    IconKind::CollectResourceAction => 40,
+                    IconKind::WarSubmit => 50,
+                    _ => 65,
                 };
                 if score(pixels, width, x, y, &coarse, coarse_limit) == u32::MAX {
                     continue;
@@ -438,8 +510,9 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
                 continue;
             }
             let fine = probes(badge, w, rh, 16, 8);
-            let text =
-                (badge.kind == IconKind::Manufacture).then(|| manufacture_text_probes(w, rh));
+            let text = (badge.kind == IconKind::Manufacture
+                || std::ptr::eq(badge, &WAR_MANUFACTURE))
+            .then(|| manufacture_text_probes(w, rh));
             let hint =
                 (badge.kind == IconKind::ManufactureExecute).then(|| execution_hint_probes(w, rh));
             let diamond_text =
@@ -475,8 +548,12 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
                             || !has_diamond(pixels, width, xx, yy, w, rh))
                         && (badge.kind != IconKind::Close
                             || close_cross_similarity(pixels, width, xx, yy, w, rh) >= 70)
-                        && (!matches!(badge.kind, IconKind::Leave | IconKind::Reconnect)
-                            || label_glyph_similarity(pixels, width, xx, yy, w, rh, badge) >= 70)
+                        && (badge.kind != IconKind::WarSubmit
+                            || submit_glyph_similarity(pixels, width, xx, yy, w, rh) >= 70)
+                        && (!matches!(
+                            badge.kind,
+                            IconKind::Leave | IconKind::Reconnect | IconKind::War
+                        ) || label_glyph_similarity(pixels, width, xx, yy, w, rh, badge) >= 70)
                     {
                         best = Some((error, xx, yy, w));
                     }
@@ -612,6 +689,8 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
         IconKind::Back => &BACK,
         IconKind::Close => &CLOSE,
         IconKind::Reconnect => &RECONNECT,
+        IconKind::War => &WAR,
+        IconKind::WarSubmit => &WAR_SUBMIT,
         IconKind::Manufacture => &MANUFACTURE,
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
@@ -621,6 +700,41 @@ pub(super) fn find(pixels: &[u8], width: usize, height: usize, kind: IconKind) -
         _ => return Vec::new(),
     };
     find_badge(pixels, width, height, badge)
+}
+
+pub(super) fn find_war_manufacture(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    if !valid_frame(pixels, width, height) || !has_war_context(pixels, width, height) {
+        return Vec::new();
+    }
+    find_badge(pixels, width, height, &WAR_MANUFACTURE)
+}
+
+pub(super) fn find_war_submit(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    if !valid_frame(pixels, width, height) || !has_war_context(pixels, width, height) {
+        return Vec::new();
+    }
+    find_badge(pixels, width, height, &WAR_SUBMIT)
+}
+
+fn has_war_context(pixels: &[u8], width: usize, height: usize) -> bool {
+    !find_badge(pixels, width, height, &WAR).is_empty()
+        || !find_badge(pixels, width, height, &WAR_HEADING).is_empty()
+        || !find_badge(pixels, width, height, &WAR_HEADING_ALT).is_empty()
+}
+
+pub(super) fn find_war_region(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    if !valid_frame(pixels, width, height) {
+        return Vec::new();
+    }
+    let mut marks = find_badge(pixels, width, height, &WAR);
+    if !marks.is_empty()
+        || !find_badge(pixels, width, height, &WAR_HEADING).is_empty()
+        || !find_badge(pixels, width, height, &WAR_HEADING_ALT).is_empty()
+    {
+        marks.extend(find_badge(pixels, width, height, &WAR_MANUFACTURE));
+        marks.extend(find_badge(pixels, width, height, &WAR_SUBMIT));
+    }
+    marks
 }
 
 pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconMatch) -> bool {
@@ -647,6 +761,9 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         IconKind::Close => &CLOSE,
         IconKind::Reconnect => &RECONNECT,
         IconKind::Manufacture => &MANUFACTURE,
+        IconKind::WarManufacture => &WAR_MANUFACTURE,
+        IconKind::War => &WAR,
+        IconKind::WarSubmit => &WAR_SUBMIT,
         IconKind::ShopOrders => &SHOP_ORDERS,
         IconKind::GoTown => &GO_TOWN,
         IconKind::ManufactureExecute => &MANUFACTURE_EXECUTE,
@@ -655,8 +772,11 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
         _ => return false,
     };
     let fine = probes(badge, previous.width, previous.height, 16, 8);
-    let text = (previous.kind == IconKind::Manufacture)
-        .then(|| manufacture_text_probes(previous.width, previous.height));
+    let text = matches!(
+        previous.kind,
+        IconKind::Manufacture | IconKind::WarManufacture
+    )
+    .then(|| manufacture_text_probes(previous.width, previous.height));
     let hint = (previous.kind == IconKind::ManufactureExecute)
         .then(|| execution_hint_probes(previous.width, previous.height));
     let diamond_text = (previous.kind == IconKind::ManufactureDiamond)
@@ -675,6 +795,15 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
                 && (previous.kind != IconKind::Close
                     || close_cross_similarity(pixels, width, x, y, previous.width, previous.height)
                         >= 70)
+                && (previous.kind != IconKind::WarSubmit
+                    || submit_glyph_similarity(
+                        pixels,
+                        width,
+                        x,
+                        y,
+                        previous.width,
+                        previous.height,
+                    ) >= 70)
                 && text
                     .as_ref()
                     .is_none_or(|text| score(pixels, width, x, y, text, 24) != u32::MAX)
@@ -684,16 +813,18 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, previous: IconM
                 && diamond_text
                     .as_ref()
                     .is_none_or(|text| score(pixels, width, x, y, text, 24) != u32::MAX)
-                && (!matches!(previous.kind, IconKind::Leave | IconKind::Reconnect)
-                    || label_glyph_similarity(
-                        pixels,
-                        width,
-                        x,
-                        y,
-                        previous.width,
-                        previous.height,
-                        badge,
-                    ) >= 70)
+                && (!matches!(
+                    previous.kind,
+                    IconKind::Leave | IconKind::Reconnect | IconKind::War
+                ) || label_glyph_similarity(
+                    pixels,
+                    width,
+                    x,
+                    y,
+                    previous.width,
+                    previous.height,
+                    badge,
+                ) >= 70)
             {
                 return true;
             }
@@ -792,6 +923,91 @@ mod tests {
         }
         assert!(!verify(&blank, 195, 89, found[0]));
         assert!(find(&blank, 195, 89, IconKind::Reconnect).is_empty());
+    }
+
+    #[test]
+    fn recognizes_war_manufacture_in_reported_image() {
+        let frame = include_bytes!("../../tests/fixtures/war-manufacture-screen.bgra");
+        let found = find_war_manufacture(frame, 838, 73);
+        assert!(
+            found
+                .iter()
+                .any(|m| m.x.abs_diff(340) <= 4 && m.y.abs_diff(1) <= 3),
+            "{found:?}"
+        );
+        assert!(
+            found
+                .iter()
+                .any(|m| m.x.abs_diff(683) <= 4 && m.y.abs_diff(1) <= 3),
+            "{found:?}"
+        );
+        assert!(found.iter().all(|&m| verify(frame, 838, 73, m)));
+        assert!(find_war_manufacture(WAR_MANUFACTURE.pixels, 144, 54).is_empty());
+    }
+
+    #[test]
+    fn recognizes_war_emblem_and_rejects_other_faction_emblems() {
+        let found = find(WAR.pixels, 189, 135, IconKind::War);
+        assert_eq!(found, vec![WAR.mark(0, 0, 189)]);
+        assert!(verify(WAR.pixels, 189, 135, found[0]));
+        assert!(find(FACTION.pixels, 135, 115, IconKind::War).is_empty());
+        assert!(find(GENERAL_MANUFACTURE.pixels, 157, 133, IconKind::War).is_empty());
+    }
+
+    #[test]
+    fn recognizes_war_submit_in_reported_image() {
+        let frame = include_bytes!("../../tests/fixtures/war-submit-screen.bgra");
+        let found = find_war_submit(frame, 838, 74);
+        assert!(
+            found
+                .iter()
+                .any(|m| m.x.abs_diff(342) <= 4 && m.y.abs_diff(4) <= 3),
+            "{found:?}"
+        );
+        assert!(found.iter().all(|&m| verify(frame, 838, 74, m)));
+        assert!(find_war_submit(WAR_SUBMIT.pixels, 144, 54).is_empty());
+        assert!(submit_glyph_similarity(RECONNECT.pixels, 195, 0, 0, 195, 89) < 70);
+        assert!(
+            find_war_region(frame, 838, 74)
+                .iter()
+                .any(|m| m.kind == IconKind::WarSubmit)
+        );
+    }
+
+    #[test]
+    fn war_region_uses_emblem_for_both_actions() {
+        let (width, height) = (700, 300);
+        let mut frame = vec![32; width * height * 4];
+        for (badge, x, y) in [
+            (&WAR, 5, 5),
+            (&WAR_MANUFACTURE, 250, 120),
+            (&WAR_SUBMIT, 450, 120),
+        ] {
+            for row in 0..badge.height {
+                let dst = ((y + row) * width + x) * 4;
+                let src = row * badge.width * 4;
+                frame[dst..dst + badge.width * 4]
+                    .copy_from_slice(&badge.pixels[src..src + badge.width * 4]);
+            }
+        }
+        let found = find_war_region(&frame, width, height);
+        for kind in [IconKind::War, IconKind::WarManufacture, IconKind::WarSubmit] {
+            assert!(found.iter().any(|m| m.kind == kind), "{kind:?}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn submit_ignores_changing_quantity() {
+        let mut frame = WAR_SUBMIT.pixels.to_vec();
+        for y in 12..43 {
+            for x in 83..116 {
+                let dest = (y * 144 + x) * 4;
+                let source = (y * 144 + 124) * 4;
+                frame.copy_within(source..source + 4, dest);
+            }
+        }
+        assert!(submit_glyph_similarity(&frame, 144, 0, 0, 144, 54) >= 70);
+        assert!(verify(&frame, 144, 54, WAR_SUBMIT.mark(0, 0, 144)));
     }
 
     #[test]

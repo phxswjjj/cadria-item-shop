@@ -137,6 +137,7 @@
         <table>
           <thead><tr><th>情境</th><th>判斷條件</th><th>說明</th></tr></thead>
           <tbody>
+            <tr><td><span class="tag">勢力戰爭</span></td><td>目前標示中有 <code>戰爭</code></td><td>對應 <code>Scenario::FactionWar</code>，標示存在時優先切換至此情境。</td></tr>
             <tr><td><span class="tag">一般製造</span></td><td>目前標示中有 <code>一般製造</code></td><td>對應 <code>Scenario::GeneralManufacture</code>，標示存在時優先切換至此情境。</td></tr>
             <tr><td><span class="tag">店舖</span></td><td>目前標示中有 <code>GO城鎮</code></td><td>對應 <code>Scenario::Shop</code></td></tr>
             <tr><td><span class="tag">勢力</span></td><td>目前標示中有 <code>勢力</code></td><td>對應 <code>Scenario::Faction</code></td></tr>
@@ -145,7 +146,7 @@
           </tbody>
         </table>
       </div>
-      <p class="note">情境只會有一種。「一般製造」標示優先判定。其他標示同時命中時，以「商舖訂單」優先於「勢力」，「勢力」優先於「店舖」。ShopOrdersBot 的限時製造情境維持 1 分鐘，遇到「一般製造」標示時立即切換。</p>
+      <p class="note">情境只會有一種。「戰爭」標示優先判定，其次為「一般製造」。其他標示同時命中時，以「商舖訂單」優先於「勢力」，「勢力」優先於「店舖」。ShopOrdersBot 的限時製造情境維持 1 分鐘，遇到「戰爭」或「一般製造」標示時立即切換。</p>
     </section>
 
     <section id="status-display">

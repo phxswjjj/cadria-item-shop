@@ -20,6 +20,9 @@ pub enum IconKind {
     GoTown,
     ManufactureExecute,
     ManufactureDiamond,
+    WarManufacture,
+    WarSubmit,
+    War,
     Leave,
     GeneralManufacture,
     DeceptionWatch,
@@ -43,6 +46,9 @@ impl IconKind {
             Self::GoTown => "GO城鎮",
             Self::ManufactureExecute => "製造(執行)",
             Self::ManufactureDiamond => "製造(鑽石)",
+            Self::WarManufacture => "戰爭-製造",
+            Self::WarSubmit => "戰爭-提交",
+            Self::War => "戰爭",
             Self::Leave => "離開",
             Self::GeneralManufacture => "一般製造",
             Self::DeceptionWatch => "道具-欺詐懷錶",
@@ -456,6 +462,26 @@ pub fn find_manufacture_icons(pixels: &[u8], width: usize, height: usize) -> Vec
     badges::find(pixels, width, height, IconKind::Manufacture)
 }
 
+/// Find manufacture buttons when the war heading is present in the supplied region.
+pub fn find_war_manufacture_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    badges::find_war_manufacture(pixels, width, height)
+}
+
+/// Find submit buttons in the war interface.
+pub fn find_war_submit_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    badges::find_war_submit(pixels, width, height)
+}
+
+/// Find the war emblem and its action buttons in one region capture.
+pub fn find_war_region_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    badges::find_war_region(pixels, width, height)
+}
+
+/// Find the war faction emblem in a supplied region.
+pub fn find_war_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    badges::find(pixels, width, height, IconKind::War)
+}
+
 /// Find shop order headings in a supplied frame or crop.
 pub fn find_shop_orders_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
     badges::find(pixels, width, height, IconKind::ShopOrders)
@@ -507,6 +533,9 @@ pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: 
             | IconKind::GoTown
             | IconKind::ManufactureExecute
             | IconKind::ManufactureDiamond
+            | IconKind::WarManufacture
+            | IconKind::WarSubmit
+            | IconKind::War
             | IconKind::Leave
             | IconKind::GeneralManufacture
     ) {
@@ -725,6 +754,9 @@ pub fn classify_resource_at(
         | IconKind::GoTown
         | IconKind::ManufactureExecute
         | IconKind::ManufactureDiamond
+        | IconKind::WarManufacture
+        | IconKind::WarSubmit
+        | IconKind::War
         | IconKind::Leave
         | IconKind::DeceptionWatch
         | IconKind::GeneralManufacture => {
@@ -902,6 +934,7 @@ pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> 
         .chain(find_reconnect_icons(pixels, width, height))
         .chain(find_manufacture_execute_icons(pixels, width, height))
         .chain(find_manufacture_diamond_icons(pixels, width, height))
+        .chain(find_war_region_icons(pixels, width, height))
         .chain(find_leave_icons(pixels, width, height))
         .chain(find_manufacture_icons(pixels, width, height))
         .chain(find_shop_orders_icons(pixels, width, height))

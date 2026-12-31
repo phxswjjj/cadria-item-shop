@@ -8,7 +8,8 @@ use cadria_item_shop::recognition::{
     find_completed_work_bar_icons_at_width, find_deception_watch_icons, find_empty_work_bar_icons,
     find_faction_icons, find_general_manufacture_icons, find_go_town_icons, find_leave_icons,
     find_manufacture_diamond_icons, find_manufacture_execute_icons, find_manufacture_icons,
-    find_reconnect_icons, find_resource_icons, find_shop_orders_icons, verify_work_bar_at,
+    find_reconnect_icons, find_resource_icons, find_shop_orders_icons, find_war_region_icons,
+    verify_work_bar_at,
 };
 use cadria_item_shop::state::{Scenario, StateMachine};
 use std::cell::RefCell;
@@ -493,6 +494,7 @@ fn scenario_label(scenario: Option<Scenario>) -> &'static str {
         Some(Scenario::ShopOrders) => "商舖訂單",
         Some(Scenario::Manufacture) => "製造",
         Some(Scenario::GeneralManufacture) => "一般製造",
+        Some(Scenario::FactionWar) => "勢力戰爭",
         None => "無",
     }
 }
@@ -970,6 +972,19 @@ fn faction_search_bounds(bounds: Rect) -> Option<Rect> {
     })
 }
 
+fn war_search_bounds(bounds: Rect) -> Option<Rect> {
+    let width = bounds.right.checked_sub(bounds.left)?;
+    let height = bounds.bottom.checked_sub(bounds.top)?;
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    Some(Rect {
+        right: bounds.left + width / 2,
+        bottom: bounds.top + height / 2,
+        ..bounds
+    })
+}
+
 fn manufacture_search_bounds(bounds: Rect) -> Option<(Rect, usize)> {
     let width = bounds.right.checked_sub(bounds.left)?;
     let height = bounds.bottom.checked_sub(bounds.top)?;
@@ -1085,6 +1100,9 @@ enum ScanResult {
     Resources(u64, Vec<IconMatch>),
     Back(u64, Vec<IconMatch>),
     Faction(u64, Vec<IconMatch>),
+    War(u64, Vec<IconMatch>),
+    WarManufacture(u64, Vec<IconMatch>),
+    WarSubmit(u64, Vec<IconMatch>),
     Close(u64, Vec<IconMatch>),
     Reconnect(u64, Vec<IconMatch>),
     GeneralManufacture(u64, Vec<IconMatch>),
@@ -1243,6 +1261,31 @@ pub fn run(title: &str) -> io::Result<()> {
         while let Ok((generation, kind, offset_x, offset_y, pixels, width, height)) =
             receive_region_frames.recv()
         {
+            if kind == IconKind::War {
+                let mut marks = find_war_region_icons(&pixels, width, height);
+                for mark in &mut marks {
+                    mark.x += offset_x;
+                    mark.y += offset_y;
+                }
+                let (war, actions): (Vec<_>, Vec<_>) =
+                    marks.into_iter().partition(|m| m.kind == IconKind::War);
+                let (manufacture, submit): (Vec<_>, Vec<_>) = actions
+                    .into_iter()
+                    .partition(|m| m.kind == IconKind::WarManufacture);
+                if region_results
+                    .send(ScanResult::WarManufacture(generation, manufacture))
+                    .is_err()
+                    || region_results
+                        .send(ScanResult::WarSubmit(generation, submit))
+                        .is_err()
+                    || region_results
+                        .send(ScanResult::War(generation, war))
+                        .is_err()
+                {
+                    break;
+                }
+                continue;
+            }
             if kind == IconKind::Faction {
                 let mut marks = find_general_manufacture_icons(&pixels, width, height);
                 for mark in &mut marks {
@@ -1449,6 +1492,9 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut faction_marks = Vec::new();
     let mut close_marks = Vec::new();
     let mut reconnect_marks = Vec::new();
+    let mut war_marks = Vec::new();
+    let mut war_manufacture_marks = Vec::new();
+    let mut war_submit_marks = Vec::new();
     let mut general_manufacture_marks = Vec::new();
     let mut manufacture_marks = Vec::new();
     let mut shop_orders_marks = Vec::new();
@@ -1465,6 +1511,7 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut back_pending = false;
     let mut faction_pending = false;
     let mut reconnect_pending = false;
+    let mut war_pending = false;
     let mut manufacture_pending = false;
     let mut shop_orders_pending = false;
     let mut last_general_scan = Instant::now() - GENERAL_SCAN_INTERVAL;
@@ -1475,6 +1522,7 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut last_back_scan = Instant::now() - BACK_SCAN_INTERVAL;
     let mut last_faction_scan = Instant::now() - FACTION_SCAN_INTERVAL;
     let mut last_reconnect_scan = Instant::now() - RESOURCE_SCAN_INTERVAL;
+    let mut last_war_scan = Instant::now() - FACTION_SCAN_INTERVAL;
     let mut last_manufacture_scan = Instant::now() - MANUFACTURE_SCAN_INTERVAL;
     let mut last_shop_orders_scan = Instant::now() - SHOP_ORDERS_SCAN_INTERVAL;
     loop {
@@ -1527,6 +1575,9 @@ pub fn run(title: &str) -> io::Result<()> {
             faction_marks.clear();
             close_marks.clear();
             reconnect_marks.clear();
+            war_marks.clear();
+            war_manufacture_marks.clear();
+            war_submit_marks.clear();
             general_manufacture_marks.clear();
             manufacture_marks.clear();
             shop_orders_marks.clear();
@@ -1544,6 +1595,7 @@ pub fn run(title: &str) -> io::Result<()> {
             last_back_scan = Instant::now() - BACK_SCAN_INTERVAL;
             last_faction_scan = Instant::now() - FACTION_SCAN_INTERVAL;
             last_reconnect_scan = Instant::now() - RESOURCE_SCAN_INTERVAL;
+            last_war_scan = Instant::now() - FACTION_SCAN_INTERVAL;
             last_manufacture_scan = Instant::now() - MANUFACTURE_SCAN_INTERVAL;
             last_shop_orders_scan = Instant::now() - SHOP_ORDERS_SCAN_INTERVAL;
         }
@@ -1599,6 +1651,22 @@ pub fn run(title: &str) -> io::Result<()> {
                     reconnect_pending = false;
                     if result_generation == generation {
                         reconnect_marks = found;
+                    }
+                }
+                ScanResult::War(result_generation, found) => {
+                    war_pending = false;
+                    if result_generation == generation {
+                        war_marks = found;
+                    }
+                }
+                ScanResult::WarManufacture(result_generation, found) => {
+                    if result_generation == generation {
+                        war_manufacture_marks = found;
+                    }
+                }
+                ScanResult::WarSubmit(result_generation, found) => {
+                    if result_generation == generation {
+                        war_submit_marks = found;
                     }
                 }
                 ScanResult::GeneralManufacture(result_generation, found) => {
@@ -1672,6 +1740,9 @@ pub fn run(title: &str) -> io::Result<()> {
                 faction_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 close_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 reconnect_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                war_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                war_manufacture_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                war_submit_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 general_manufacture_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 manufacture_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 shop_orders_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
@@ -1687,11 +1758,17 @@ pub fn run(title: &str) -> io::Result<()> {
                 visible_marks.extend_from_slice(&faction_marks);
                 visible_marks.extend_from_slice(&close_marks);
                 visible_marks.extend_from_slice(&reconnect_marks);
+                visible_marks.extend_from_slice(&war_marks);
+                visible_marks.extend_from_slice(&war_manufacture_marks);
+                visible_marks.extend_from_slice(&war_submit_marks);
                 visible_marks.extend_from_slice(&general_manufacture_marks);
                 visible_marks.extend(manufacture_marks.iter().copied().filter(|&mark| {
-                    !execute_marks
+                    !war_manufacture_marks
                         .iter()
-                        .any(|&execute| same_resource_position(mark, execute))
+                        .any(|&war| same_resource_position(mark, war))
+                        && !execute_marks
+                            .iter()
+                            .any(|&execute| same_resource_position(mark, execute))
                         && !diamond_marks
                             .iter()
                             .any(|&diamond| same_resource_position(mark, diamond))
@@ -1713,8 +1790,10 @@ pub fn run(title: &str) -> io::Result<()> {
                 if let Some(command) = command {
                     execute_bot_action(command.source, command.target, command.action, bounds)?;
                 }
-                let status_label = if state_machine.scenario() == Some(Scenario::GeneralManufacture)
-                {
+                let status_label = if matches!(
+                    state_machine.scenario(),
+                    Some(Scenario::GeneralManufacture | Scenario::FactionWar)
+                ) {
                     scenario_label(state_machine.scenario())
                 } else {
                     main_bot
@@ -1825,6 +1904,20 @@ pub fn run(title: &str) -> io::Result<()> {
                         reconnect_marks.clear();
                     }
                 }
+                if !war_pending && last_war_scan.elapsed() >= FACTION_SCAN_INTERVAL {
+                    last_war_scan = Instant::now();
+                    if let Some(region) = war_search_bounds(bounds)
+                        && let Some((pixels, width, height)) = capture(region)
+                    {
+                        war_pending = region_frames
+                            .try_send((generation, IconKind::War, 0, 0, pixels, width, height))
+                            .is_ok();
+                    } else {
+                        war_marks.clear();
+                        war_manufacture_marks.clear();
+                        war_submit_marks.clear();
+                    }
+                }
                 if !manufacture_pending
                     && last_manufacture_scan.elapsed() >= MANUFACTURE_SCAN_INTERVAL
                 {
@@ -1897,9 +1990,33 @@ mod tests {
         faction_search_bounds, general_search_bounds, label_rect, manufacture_search_bounds,
         merge_work_bar_marks, reconnect_search_bounds, resource_search_bounds,
         same_resource_position, scenario_label, scenario_label_rect, shop_orders_search_bounds,
+        war_search_bounds,
     };
     use cadria_item_shop::recognition::IconKind;
     use cadria_item_shop::state::Scenario;
+
+    #[test]
+    fn war_search_is_the_upper_left_quadrant() {
+        let bounds = Rect {
+            left: -100,
+            top: 20,
+            right: 1500,
+            bottom: 920,
+        };
+        let region = war_search_bounds(bounds).unwrap();
+        assert_eq!(
+            (region.left, region.top, region.right, region.bottom),
+            (-100, 20, 700, 470)
+        );
+        assert!(
+            war_search_bounds(Rect {
+                right: -100,
+                ..bounds
+            })
+            .is_none()
+        );
+        assert_eq!(scenario_label(Some(Scenario::FactionWar)), "勢力戰爭");
+    }
 
     #[test]
     fn reconnect_search_is_centered_below_the_middle() {
