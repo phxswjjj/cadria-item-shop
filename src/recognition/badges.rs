@@ -389,12 +389,21 @@ fn find_badge(pixels: &[u8], width: usize, height: usize, badge: &Badge) -> Vec<
         };
         for y in (0..=height - h).step_by(step) {
             for x in (0..=width - size).step_by(step) {
-                if badge.kind != IconKind::ShopOrders
-                    && !may_match(pixels, width, x, y, &coarse, pair)
+                // The collect button can sit over different dialog artwork. Its
+                // highest-contrast template pair may fall on that changing edge.
+                if !matches!(
+                    badge.kind,
+                    IconKind::ShopOrders | IconKind::CollectResourceAction
+                ) && !may_match(pixels, width, x, y, &coarse, pair)
                 {
                     continue;
                 }
-                if score(pixels, width, x, y, &coarse, 65) == u32::MAX {
+                let coarse_limit = if badge.kind == IconKind::CollectResourceAction {
+                    40
+                } else {
+                    65
+                };
+                if score(pixels, width, x, y, &coarse, coarse_limit) == u32::MAX {
                     continue;
                 }
                 // Rank nearby pixel-aligned matches before suppressing overlaps.
@@ -933,6 +942,45 @@ mod tests {
                 verify(&patch, right - left, bottom - top, local),
                 "{local:?}"
             );
+        }
+    }
+
+    #[test]
+    fn detects_collect_resource_in_latest_game_screen() {
+        let frame = include_bytes!("../../tests/fixtures/collect-resource-regression.bgra");
+        let found = find(frame, 145, 130, IconKind::CollectResourceAction);
+        assert!(
+            found.iter().any(|m| m.x.abs_diff(15) <= 8
+                && m.y.abs_diff(12) <= 8
+                && m.width.abs_diff(110) <= 12),
+            "{found:?}"
+        );
+        assert!(
+            found.iter().all(|&mark| verify(frame, 145, 130, mark)),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn collect_resource_survives_scan_grid_offsets() {
+        let crop = include_bytes!("../../tests/fixtures/collect-resource-regression.bgra");
+        for dy in 0..3 {
+            for dx in 0..3 {
+                let (width, height) = (160, 145);
+                let mut frame = vec![32; width * height * 4];
+                for y in 0..130 {
+                    let dest = ((y + dy) * width + dx) * 4;
+                    frame[dest..dest + 145 * 4]
+                        .copy_from_slice(&crop[y * 145 * 4..(y + 1) * 145 * 4]);
+                }
+                let found = find(&frame, width, height, IconKind::CollectResourceAction);
+                assert!(
+                    found
+                        .iter()
+                        .any(|m| m.x.abs_diff(15 + dx) <= 3 && m.y.abs_diff(11 + dy) <= 3),
+                    "offset=({dx},{dy}): {found:?}"
+                );
+            }
         }
     }
 
