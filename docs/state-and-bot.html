@@ -65,6 +65,7 @@
       <a href="#timing">冷卻與時間</a>
       <a href="resource-collection-bot.html">一般資源收取 Bot</a>
       <a href="shop-orders-manufacture-bot.html">商舖訂單製作Bot 流程</a>
+      <a href="faction-orders-manufacture-bot.html">勢力訂單製作Bot 流程</a>
     </nav>
   </header>
   <main>
@@ -81,7 +82,7 @@
         </article>
         <article>
           <h3>MainBot</h3>
-          <p><code>MainBot</code> 依目前唯一情境決定何時建立並執行完整流程 Bot。一般資源收取交給 <code>ResourceCollectionBot</code>，商舖訂單與製造交給 <code>ShopOrdersBot</code>。</p>
+          <p><code>MainBot</code> 依目前唯一情境決定何時建立並執行完整流程 Bot。一般資源收取交給 <code>ResourceCollectionBot</code>，商舖訂單與製造交給 <code>ShopOrdersBot</code>，勢力訂單製作交給 <code>FactionOrdersBot</code>。</p>
         </article>
       </div>
     </section>
@@ -102,6 +103,11 @@
               <td><code>ShopOrdersBot</code></td>
               <td>商舖訂單製作流程啟動條件成立，或「製造」情境中有符合冷卻條件的單次操作。</td>
               <td>單次操作完成後立即丟棄。多步驟製作流程則由 MainBot 保留執行中的實例，直到點擊「製造(執行)」或「關閉」，或流程逾時，再丟棄。</td>
+            </tr>
+            <tr>
+              <td><a href="faction-orders-manufacture-bot.html"><code>FactionOrdersBot</code></a></td>
+              <td>「勢力」情境中同時辨識到「製造」與「作業欄(空)」標記。</td>
+              <td>MainBot 保留執行中的流程，直到點擊「製造(執行)」或「關閉」，或流程逾時，再丟棄。</td>
             </tr>
             <tr>
               <td><a href="shop-orders-complete-bot.html"><code>ShopOrdersCompleteBot</code></a></td>
@@ -162,7 +168,7 @@
     </section>
 
     <section id="bot-rules">
-      <h2>MainBot 與 ShopOrdersBot 操作規則</h2>
+      <h2>MainBot 與流程 Bot 操作規則</h2>
       <div class="table-wrap panel">
         <table>
           <thead><tr><th>情境與標示</th><th>操作</th><th>冷卻時間</th></tr></thead>
@@ -210,7 +216,7 @@
           </tbody>
         </table>
       </div>
-      <p class="note">向下移動耗時 2 秒。若展開與關閉標示同時存在，MainBot 先檢查展開標示。商舖訂單製作Bot 每次流程最多執行一次，依序點擊製造、尋找收取資源，並依製作結果點擊製造(執行)或關閉。完成作業欄點擊由獨立的 ShopOrdersCompleteBot 處理。若空作業欄製作流程與完成標記同時符合，MainBot 優先啟動製作流程。每次狀態更新最多產生一個操作。</p>
+      <p class="note">向下移動耗時 2 秒。若展開與關閉標示同時存在，MainBot 先檢查展開標示。商舖訂單製作Bot 與勢力訂單製作Bot 各自依序點擊製造、尋找收取資源，並依製作結果點擊製造(執行)或關閉。勢力訂單流程需要「勢力」情境、「製造」與「作業欄(空)」標記同時成立。完成作業欄點擊由獨立的 ShopOrdersCompleteBot 處理。若商舖空作業欄製作流程與完成標記同時符合，MainBot 優先啟動製作流程。每次狀態更新最多產生一個操作。</p>
     </section>
 
     <section id="timing">

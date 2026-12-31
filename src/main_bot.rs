@@ -1,4 +1,5 @@
 use crate::bot_action::BotAction;
+use crate::faction_orders_bot::FactionOrdersBot;
 use crate::recognition::IconKind;
 use crate::resource_collection_bot::ResourceCollectionBot;
 use crate::shop_orders_bot::ShopOrdersBot;
@@ -20,13 +21,16 @@ const MANUFACTURE_RESOURCE_COOLDOWN: Duration = Duration::from_secs(60);
 pub struct MainBot {
     top_focus: TopFocusBot,
     active_shop_orders: Option<ShopOrdersBot>,
+    active_faction_orders: Option<FactionOrdersBot>,
     last_resource_click: Option<Instant>,
     last_resource_move: Option<Instant>,
     last_shop_orders_click: Option<Instant>,
+    last_faction_orders_flow_completed: Option<Instant>,
     last_manufacture_flow_completed: Option<Instant>,
     last_manufacture_execute_click: Option<Instant>,
     last_manufacture_resource_click: Option<Instant>,
     shop_orders_entry_armed: bool,
+    faction_orders_entry_armed: bool,
 }
 
 /// An action paired with the flow bot that requested it.
@@ -42,13 +46,16 @@ impl Default for MainBot {
         Self {
             top_focus: TopFocusBot::default(),
             active_shop_orders: None,
+            active_faction_orders: None,
             last_resource_click: None,
             last_resource_move: None,
             last_shop_orders_click: None,
+            last_faction_orders_flow_completed: None,
             last_manufacture_flow_completed: None,
             last_manufacture_execute_click: None,
             last_manufacture_resource_click: None,
             shop_orders_entry_armed: true,
+            faction_orders_entry_armed: true,
         }
     }
 }
@@ -72,7 +79,11 @@ impl MainBot {
 
     /// Return the name of the currently retained flow bot, if one is running.
     pub fn active_bot_name(&self) -> Option<&'static str> {
-        self.active_shop_orders.as_ref().map(|_| "ShopOrdersBot")
+        if self.active_faction_orders.is_some() {
+            Some("FactionOrdersBot")
+        } else {
+            self.active_shop_orders.as_ref().map(|_| "ShopOrdersBot")
+        }
     }
 
     /// Advance the active flow, or create a flow when its activation rule matches.
@@ -86,7 +97,9 @@ impl MainBot {
         state: &StateMachine,
         screen_height: usize,
     ) -> Option<BotCommand> {
-        let source = if self.active_shop_orders.is_some() {
+        let source = if self.active_faction_orders.is_some() {
+            "FactionOrdersBot"
+        } else if self.active_shop_orders.is_some() {
             "ShopOrdersBot"
         } else {
             match state.scenario() {
@@ -110,6 +123,22 @@ impl MainBot {
                 }
                 Some(Scenario::ShopOrders) => "ShopOrdersCompleteBot",
                 Some(Scenario::Manufacture) => "ShopOrdersBot",
+                Some(Scenario::Faction)
+                    if state
+                        .marks()
+                        .iter()
+                        .any(|mark| mark.kind == IconKind::Faction)
+                        && state
+                            .marks()
+                            .iter()
+                            .any(|mark| mark.kind == IconKind::Manufacture)
+                        && state
+                            .marks()
+                            .iter()
+                            .any(|mark| mark.kind == IconKind::WorkBarEmpty) =>
+                {
+                    "FactionOrdersBot"
+                }
                 _ => return None,
             }
         };
@@ -129,6 +158,16 @@ impl MainBot {
         screen_height: usize,
         now: Instant,
     ) -> Option<BotAction> {
+        if let Some(mut flow) = self.active_faction_orders.take() {
+            let action = flow.next_action_at(state, now);
+            if flow.is_running() {
+                self.active_faction_orders = Some(flow);
+            } else {
+                self.last_faction_orders_flow_completed = Some(now);
+            }
+            return action;
+        }
+
         if let Some(mut flow) = self.active_shop_orders.take() {
             let action = flow.next_action_at(state, now);
             if flow.is_running() {
@@ -142,15 +181,52 @@ impl MainBot {
         match state.scenario() {
             Some(Scenario::Shop) => self.start_resource_flow(state, screen_height, now),
             Some(Scenario::ShopOrders) => self.start_shop_orders_flow(state, now),
+            Some(Scenario::Faction) => self.start_faction_orders_flow(state, now),
             Some(Scenario::Manufacture) => self.start_manufacture_action(state, now),
-            Some(Scenario::Faction)
-            | Some(Scenario::FactionWar)
-            | Some(Scenario::GeneralManufacture)
-            | None => {
+            Some(Scenario::FactionWar) | Some(Scenario::GeneralManufacture) | None => {
                 self.shop_orders_entry_armed = true;
                 None
             }
         }
+    }
+
+    fn start_faction_orders_flow(
+        &mut self,
+        state: &StateMachine,
+        now: Instant,
+    ) -> Option<BotAction> {
+        let has_faction = state
+            .marks()
+            .iter()
+            .any(|mark| mark.kind == IconKind::Faction);
+        let has_manufacture = state
+            .marks()
+            .iter()
+            .any(|mark| mark.kind == IconKind::Manufacture);
+        let has_empty_work_bar = state
+            .marks()
+            .iter()
+            .any(|mark| mark.kind == IconKind::WorkBarEmpty);
+        if !(has_faction && has_manufacture && has_empty_work_bar) {
+            self.faction_orders_entry_armed = true;
+            return None;
+        }
+        if !self.faction_orders_entry_armed {
+            return None;
+        }
+        if self
+            .last_faction_orders_flow_completed
+            .is_some_and(|last| now.saturating_duration_since(last) < MANUFACTURE_FLOW_COOLDOWN)
+        {
+            return None;
+        }
+        self.faction_orders_entry_armed = false;
+        let mut flow = FactionOrdersBot::default();
+        let action = flow.next_action_at(state, now);
+        if flow.is_running() {
+            self.active_faction_orders = Some(flow);
+        }
+        action
     }
 
     fn start_resource_flow(
@@ -426,6 +502,48 @@ mod tests {
         );
         assert!(bot.active_shop_orders.is_none());
         assert_eq!(bot.active_bot_name(), None);
+    }
+
+    #[test]
+    fn creates_faction_orders_flow_only_when_all_three_markers_are_present() {
+        let start = Instant::now();
+        let mut bot = MainBot::default();
+        let mut state = StateMachine::default();
+        state.update_at(
+            vec![
+                mark(IconKind::Faction, 10, 10, 80, 20),
+                mark(IconKind::Manufacture, 110, 20, 40, 30),
+            ],
+            start,
+        );
+        assert_eq!(bot.next_action_at(&state, 500, start), None);
+        assert!(bot.active_faction_orders.is_none());
+
+        state.update_at(
+            vec![
+                mark(IconKind::Faction, 10, 10, 80, 20),
+                mark(IconKind::Manufacture, 110, 20, 40, 30),
+                mark(IconKind::WorkBarEmpty, 180, 100, 50, 60),
+            ],
+            start + Duration::from_secs(1),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(1)),
+            Some(BotAction::MouseClick { x: 130, y: 35 })
+        );
+        assert_eq!(bot.active_bot_name(), Some("FactionOrdersBot"));
+
+        state.update_at(
+            vec![
+                mark(IconKind::Faction, 10, 10, 80, 20),
+                mark(IconKind::CollectResourceAction, 200, 80, 30, 30),
+            ],
+            start + Duration::from_secs(2),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(2)),
+            Some(BotAction::MouseClick { x: 215, y: 95 })
+        );
     }
 
     #[test]
