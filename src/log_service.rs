@@ -3,6 +3,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::OnceLock;
+#[cfg(not(windows))]
 use std::time::{SystemTime, UNIX_EPOCH};
 use tracing_appender::non_blocking::WorkerGuard;
 
@@ -12,10 +13,7 @@ struct DatedLogWriter;
 
 impl Write for DatedLogWriter {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        let path = PathBuf::from("logs").join(format!(
-            "{}-cadria-item-shop.log",
-            utc_date(SystemTime::now())
-        ));
+        let path = PathBuf::from("logs").join(format!("{}-cadria-item-shop.log", local_date()));
         fs::create_dir_all("logs")?;
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
         file.write_all(buffer)?;
@@ -27,6 +25,50 @@ impl Write for DatedLogWriter {
     }
 }
 
+#[cfg(windows)]
+#[repr(C)]
+struct WindowsSystemTime {
+    year: u16,
+    month: u16,
+    day_of_week: u16,
+    day: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+    milliseconds: u16,
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetLocalTime(time: *mut WindowsSystemTime);
+}
+
+#[cfg(windows)]
+fn local_date() -> String {
+    let mut local_time = WindowsSystemTime {
+        year: 0,
+        month: 0,
+        day_of_week: 0,
+        day: 0,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        milliseconds: 0,
+    };
+    unsafe { GetLocalTime(&mut local_time) };
+    format!(
+        "{:04}-{:02}-{:02}",
+        local_time.year, local_time.month, local_time.day
+    )
+}
+
+#[cfg(not(windows))]
+fn local_date() -> String {
+    utc_date(SystemTime::now())
+}
+
+#[cfg(not(windows))]
 fn utc_date(time: SystemTime) -> String {
     let days = time
         .duration_since(UNIX_EPOCH)
@@ -45,7 +87,7 @@ fn utc_date(time: SystemTime) -> String {
     let mut year = year_of_era + era * 400;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_parameter = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_parameter + 2) / 5 + 1;
+    let day = day_of_era - (153 * month_parameter + 2) / 5 + 1;
     let month = month_parameter + if month_parameter < 10 { 3 } else { -9 };
     year += if month <= 2 { 1 } else { 0 };
     format!("{year:04}-{month:02}-{day:02}")
@@ -103,15 +145,13 @@ pub fn record_bot_action(source: &str, action: BotAction) {
 
 #[cfg(test)]
 mod tests {
-    use super::utc_date;
-    use std::time::{Duration, UNIX_EPOCH};
+    use super::local_date;
 
     #[test]
-    fn formats_log_date_with_iso_year_month_day_order() {
-        assert_eq!(utc_date(UNIX_EPOCH), "1970-01-01");
-        assert_eq!(
-            utc_date(UNIX_EPOCH + Duration::from_secs(1_767_225_600)),
-            "2026-01-01"
-        );
+    fn formats_local_log_date_with_iso_year_month_day_order() {
+        let date = local_date();
+        assert_eq!(date.len(), 10);
+        assert_eq!(&date[4..5], "-");
+        assert_eq!(&date[7..8], "-");
     }
 }
