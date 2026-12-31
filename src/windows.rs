@@ -418,8 +418,13 @@ fn measure_label(window: Handle, label: &str) -> Size {
     }
 }
 
-fn execute_bot_action(source: &str, action: BotAction, bounds: Rect) -> io::Result<()> {
-    log_service::record_bot_action(source, action);
+fn execute_bot_action(
+    source: &str,
+    target: Option<&str>,
+    action: BotAction,
+    bounds: Rect,
+) -> io::Result<()> {
+    log_service::record_bot_action(source, target, action);
     match action {
         BotAction::MouseClick { x, y } => unsafe {
             let screen_x = bounds.left.saturating_add(x as i32);
@@ -1706,7 +1711,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 let screen_height = (bounds.bottom - bounds.top).max(0) as usize;
                 let command = main_bot.next_command(&state_machine, screen_height);
                 if let Some(command) = command {
-                    execute_bot_action(command.source, command.action, bounds)?;
+                    execute_bot_action(command.source, command.target, command.action, bounds)?;
                 }
                 let status_label = if state_machine.scenario() == Some(Scenario::GeneralManufacture)
                 {

@@ -33,6 +33,7 @@ pub struct MainBot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BotCommand {
     pub source: &'static str,
+    pub target: Option<&'static str>,
     pub action: BotAction,
 }
 
@@ -112,8 +113,14 @@ impl MainBot {
                 _ => return None,
             }
         };
-        self.next_action(state, screen_height)
-            .map(|action| BotCommand { source, action })
+        self.next_action(state, screen_height).map(|action| {
+            let target = action_target(action, state);
+            BotCommand {
+                source,
+                target,
+                action,
+            }
+        })
     }
 
     fn next_action_at(
@@ -280,9 +287,21 @@ impl MainBot {
     }
 }
 
+fn action_target(action: BotAction, state: &StateMachine) -> Option<&'static str> {
+    let (x, y) = match action {
+        BotAction::MouseClick { x, y } | BotAction::MouseMove { x, y, .. } => (x, y),
+        BotAction::KeyPress { .. } => return None,
+    };
+    state
+        .marks()
+        .iter()
+        .find(|mark| mark.x + mark.width / 2 == x && mark.y + mark.height / 2 == y)
+        .map(|mark| mark.kind.label())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::MainBot;
+    use super::{MainBot, action_target};
     use crate::bot_action::BotAction;
     use crate::recognition::{IconKind, IconMatch};
     use crate::state::StateMachine;
@@ -296,6 +315,20 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn associates_action_with_the_detected_marker_label() {
+        let mut state = StateMachine::default();
+        state.update(vec![
+            mark(IconKind::GoTown, 10, 10, 20, 20),
+            mark(IconKind::CollectResourcesExpanded, 100, 60, 40, 30),
+        ]);
+
+        assert_eq!(
+            action_target(BotAction::MouseClick { x: 120, y: 75 }, &state),
+            Some("收資源(展開)")
+        );
     }
 
     #[test]

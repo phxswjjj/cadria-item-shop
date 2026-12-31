@@ -157,12 +157,14 @@ pub fn initialize() {
 }
 
 /// Record a bot input operation with its source and parameters.
-pub fn record_bot_action(source: &str, action: BotAction) {
+pub fn record_bot_action(source: &str, target: Option<&str>, action: BotAction) {
     match action {
         BotAction::MouseClick { x, y } => {
             tracing::info!(
                 source = source,
                 operation = "mouse_click",
+                purpose = "click_detected_marker",
+                target = target.unwrap_or("unknown"),
                 x,
                 y,
                 "bot input"
@@ -176,6 +178,8 @@ pub fn record_bot_action(source: &str, action: BotAction) {
         } => tracing::info!(
             source = source,
             operation = "mouse_move",
+            purpose = "move_screen_to_reveal_marker",
+            target = target.unwrap_or("unknown"),
             x,
             y,
             delta_y,
@@ -186,6 +190,7 @@ pub fn record_bot_action(source: &str, action: BotAction) {
             tracing::info!(
                 source = source,
                 operation = "key_press",
+                purpose = "press_virtual_key",
                 virtual_key,
                 "bot input"
             )
