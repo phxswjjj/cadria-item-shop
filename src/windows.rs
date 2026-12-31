@@ -1980,6 +1980,7 @@ pub fn run(title: &str) -> io::Result<()> {
         }
         thread::sleep(Duration::from_millis(25));
     }
+    log_service::shutdown();
     Ok(())
 }
 

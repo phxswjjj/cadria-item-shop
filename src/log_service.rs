@@ -1,4 +1,9 @@
 use crate::bot_action::BotAction;
+use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
+use opentelemetry_otlp::{Compression, Protocol, WithExportConfig, WithHttpConfig};
+use opentelemetry_sdk::{Resource, logs::SdkLoggerProvider};
+use std::collections::HashMap;
+use std::env;
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -7,8 +12,11 @@ use std::sync::OnceLock;
 #[cfg(not(windows))]
 use std::time::{SystemTime, UNIX_EPOCH};
 use tracing_appender::non_blocking::WorkerGuard;
+use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::prelude::*;
 
 static LOG_GUARD: OnceLock<WorkerGuard> = OnceLock::new();
+static LOG_PROVIDER: OnceLock<SdkLoggerProvider> = OnceLock::new();
 
 struct DatedLogWriter;
 
@@ -145,6 +153,61 @@ fn utc_date(time: SystemTime) -> String {
 /// Initialize daily rolling file logs in the application's `logs` directory.
 pub fn initialize() {
     let (writer, guard) = tracing_appender::non_blocking(DatedLogWriter);
+    let (Some(token), Some(host)) = (
+        config_value("BETTERSTACK_SOURCE_TOKEN"),
+        config_value("BETTERSTACK_INGESTING_HOST"),
+    ) else {
+        eprintln!("Better Stack configuration is incomplete. Sending logs to local files only.");
+        initialize_local_subscriber(writer, guard);
+        return;
+    };
+    let exporter = match opentelemetry_otlp::LogExporter::builder()
+        .with_http()
+        .with_protocol(Protocol::HttpBinary)
+        .with_endpoint(format!("https://{host}/v1/logs"))
+        .with_headers(HashMap::from([(
+            "Authorization".to_owned(),
+            format!("Bearer {token}"),
+        )]))
+        .with_compression(Compression::Gzip)
+        .build()
+    {
+        Ok(exporter) => exporter,
+        Err(error) => {
+            eprintln!("Could not configure Better Stack log export: {error}");
+            initialize_local_subscriber(writer, guard);
+            return;
+        }
+    };
+    let provider = SdkLoggerProvider::builder()
+        .with_resource(
+            Resource::builder()
+                .with_service_name("cadria-item-shop")
+                .build(),
+        )
+        .with_batch_exporter(exporter)
+        .build();
+    if LOG_PROVIDER.set(provider).is_err() {
+        return;
+    }
+    let provider = LOG_PROVIDER.get().expect("logger provider was initialized");
+    let otel_layer = OpenTelemetryTracingBridge::new(provider).with_filter(LevelFilter::INFO);
+    let subscriber = tracing_subscriber::registry().with(otel_layer).with(
+        tracing_subscriber::fmt::layer()
+            .with_writer(writer)
+            .with_timer(LocalTimer)
+            .with_ansi(false)
+            .with_filter(LevelFilter::INFO),
+    );
+    if tracing::subscriber::set_global_default(subscriber).is_ok() {
+        let _ = LOG_GUARD.set(guard);
+    }
+}
+
+fn initialize_local_subscriber(
+    writer: tracing_appender::non_blocking::NonBlocking,
+    guard: WorkerGuard,
+) {
     if tracing_subscriber::fmt()
         .with_writer(writer)
         .with_timer(LocalTimer)
@@ -153,6 +216,28 @@ pub fn initialize() {
         .is_ok()
     {
         let _ = LOG_GUARD.set(guard);
+    }
+}
+
+fn config_value(key: &str) -> Option<String> {
+    env::var(key)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            fs::read_to_string(".env.local").ok().and_then(|config| {
+                config.lines().find_map(|line| {
+                    let (name, value) = line.split_once('=')?;
+                    let value = value.trim().trim_matches('"');
+                    (name.trim() == key && !value.is_empty()).then(|| value.to_owned())
+                })
+            })
+        })
+}
+
+/// Flush buffered OpenTelemetry log records before normal application exit.
+pub fn shutdown() {
+    if let Some(provider) = LOG_PROVIDER.get() {
+        let _ = provider.shutdown();
     }
 }
 
