@@ -1,5 +1,6 @@
 use crate::bot_action::BotAction;
 use crate::faction_orders_bot::FactionOrdersBot;
+use crate::faction_orders_complete_bot::FactionOrdersCompleteBot;
 use crate::recognition::IconKind;
 use crate::resource_collection_bot::ResourceCollectionBot;
 use crate::shop_orders_bot::ShopOrdersBot;
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant};
 const RESOURCE_CLICK_COOLDOWN: Duration = Duration::from_secs(60);
 const RESOURCE_MOVE_COOLDOWN: Duration = Duration::from_secs(60 * 60);
 const SHOP_ORDERS_CLICK_COOLDOWN: Duration = Duration::from_secs(10);
+const FACTION_ORDERS_COMPLETE_COOLDOWN: Duration = Duration::from_secs(10);
 const MANUFACTURE_FLOW_COOLDOWN: Duration = Duration::from_secs(10);
 const MANUFACTURE_INITIAL_WAIT: Duration = Duration::from_secs(2);
 const MANUFACTURE_EXECUTE_COOLDOWN: Duration = Duration::from_secs(10);
@@ -26,6 +28,7 @@ pub struct MainBot {
     last_resource_move: Option<Instant>,
     last_shop_orders_click: Option<Instant>,
     last_faction_orders_flow_completed: Option<Instant>,
+    last_faction_orders_click: Option<Instant>,
     last_manufacture_flow_completed: Option<Instant>,
     last_manufacture_execute_click: Option<Instant>,
     last_manufacture_resource_click: Option<Instant>,
@@ -51,6 +54,7 @@ impl Default for MainBot {
             last_resource_move: None,
             last_shop_orders_click: None,
             last_faction_orders_flow_completed: None,
+            last_faction_orders_click: None,
             last_manufacture_flow_completed: None,
             last_manufacture_execute_click: None,
             last_manufacture_resource_click: None,
@@ -139,6 +143,7 @@ impl MainBot {
                 {
                     "FactionOrdersBot"
                 }
+                Some(Scenario::Faction) => "FactionOrdersCompleteBot",
                 _ => return None,
             }
         };
@@ -207,26 +212,42 @@ impl MainBot {
             .marks()
             .iter()
             .any(|mark| mark.kind == IconKind::WorkBarEmpty);
-        if !(has_faction && has_manufacture && has_empty_work_bar) {
-            self.faction_orders_entry_armed = true;
-            return None;
+        let has_completed_work_bar = state
+            .marks()
+            .iter()
+            .any(|mark| mark.kind == IconKind::WorkBarComplete);
+        if has_faction && has_manufacture && has_empty_work_bar {
+            if !self.faction_orders_entry_armed
+                || self.last_faction_orders_flow_completed.is_some_and(|last| {
+                    now.saturating_duration_since(last) < MANUFACTURE_FLOW_COOLDOWN
+                })
+            {
+                return None;
+            }
+            self.faction_orders_entry_armed = false;
+            let mut flow = FactionOrdersBot::default();
+            let action = flow.next_action_at(state, now);
+            if flow.is_running() {
+                self.active_faction_orders = Some(flow);
+            }
+            return action;
         }
-        if !self.faction_orders_entry_armed {
-            return None;
-        }
-        if self
-            .last_faction_orders_flow_completed
-            .is_some_and(|last| now.saturating_duration_since(last) < MANUFACTURE_FLOW_COOLDOWN)
+
+        self.faction_orders_entry_armed = true;
+        if has_faction
+            && has_manufacture
+            && has_completed_work_bar
+            && self.last_faction_orders_click.is_none_or(|last| {
+                now.saturating_duration_since(last) >= FACTION_ORDERS_COMPLETE_COOLDOWN
+            })
         {
-            return None;
+            let action = FactionOrdersCompleteBot.next_action(state);
+            if action.is_some() {
+                self.last_faction_orders_click = Some(now);
+            }
+            return action;
         }
-        self.faction_orders_entry_armed = false;
-        let mut flow = FactionOrdersBot::default();
-        let action = flow.next_action_at(state, now);
-        if flow.is_running() {
-            self.active_faction_orders = Some(flow);
-        }
-        action
+        None
     }
 
     fn start_resource_flow(
@@ -620,5 +641,46 @@ mod tests {
             bot.next_action_at(&state, 500, start + Duration::from_secs(10)),
             expected
         );
+    }
+
+    #[test]
+    fn launches_faction_completed_work_bar_bot_and_prioritizes_empty_work_bar() {
+        let start = Instant::now();
+        let mut bot = MainBot::default();
+        let mut state = StateMachine::default();
+        state.update_at(
+            vec![
+                mark(IconKind::Faction, 10, 10, 80, 20),
+                mark(IconKind::Manufacture, 110, 20, 40, 30),
+                mark(IconKind::WorkBarComplete, 200, 120, 30, 10),
+            ],
+            start,
+        );
+        let expected = Some(BotAction::MouseClick { x: 215, y: 125 });
+        assert_eq!(bot.next_action_at(&state, 500, start), expected);
+        assert_eq!(bot.active_bot_name(), None);
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(9)),
+            None
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(10)),
+            expected
+        );
+
+        state.update_at(
+            vec![
+                mark(IconKind::Faction, 10, 10, 80, 20),
+                mark(IconKind::Manufacture, 110, 20, 40, 30),
+                mark(IconKind::WorkBarEmpty, 180, 100, 50, 60),
+                mark(IconKind::WorkBarComplete, 200, 120, 30, 10),
+            ],
+            start + Duration::from_secs(11),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(11)),
+            Some(BotAction::MouseClick { x: 130, y: 35 })
+        );
+        assert_eq!(bot.active_bot_name(), Some("FactionOrdersBot"));
     }
 }

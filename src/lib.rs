@@ -1,5 +1,6 @@
 pub mod bot_action;
 pub mod faction_orders_bot;
+pub mod faction_orders_complete_bot;
 pub mod log_service;
 pub mod main_bot;
 pub mod recognition;
