@@ -3,7 +3,7 @@ use crate::recognition::{IconKind, IconMatch};
 use crate::state::StateMachine;
 use std::time::{Duration, Instant};
 
-const ITEM_WAIT: Duration = Duration::from_secs(5);
+const ITEM_WAIT: Duration = Duration::from_secs(10);
 const RESOURCE_WAIT: Duration = Duration::from_secs(2);
 const RESULT_WAIT: Duration = Duration::from_secs(5);
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -214,12 +214,12 @@ mod tests {
     }
 
     #[test]
-    fn missing_item_ends_flow_after_five_seconds() {
+    fn missing_item_ends_flow_after_ten_seconds() {
         let start = Instant::now();
         let mut bot = ShopManufactureBot::default();
         let state = StateMachine::default();
         bot.start(mark(IconKind::WorkBarEmpty, 0), start);
-        bot.next_action_at(&state, start + Duration::from_secs(5));
+        bot.next_action_at(&state, start + Duration::from_secs(10));
         assert!(!bot.is_running());
     }
 
