@@ -8,8 +8,8 @@ use cadria_item_shop::recognition::{
     find_completed_work_bar_icons_at_width, find_deception_watch_icons, find_empty_work_bar_icons,
     find_faction_icons, find_general_manufacture_icons, find_go_town_icons, find_leave_icons,
     find_manufacture_diamond_icons, find_manufacture_execute_icons, find_manufacture_icons,
-    find_reconnect_icons, find_resource_icons, find_shop_orders_icons, find_submit_icons,
-    find_war_region_icons, verify_work_bar_at,
+    find_reconnect_icons, find_resource_icons, find_shop_orders_icons, find_sixfold_power_icons,
+    find_submit_icons, find_war_region_icons, verify_work_bar_at,
 };
 use cadria_item_shop::state::{Scenario, StateMachine};
 use std::cell::RefCell;
@@ -1130,6 +1130,7 @@ enum ScanResult {
     ManufactureDiamond(u64, Vec<IconMatch>),
     Leave(u64, Vec<IconMatch>),
     DeceptionWatch(u64, Vec<IconMatch>),
+    SixfoldPower(u64, Vec<IconMatch>),
 }
 
 fn same_resource_position(a: IconMatch, b: IconMatch) -> bool {
@@ -1267,6 +1268,8 @@ pub fn run(title: &str) -> io::Result<()> {
     let (collect_frames, receive_collect_frames) =
         mpsc::sync_channel::<(u64, Vec<u8>, usize, usize)>(1);
     let (watch_frames, receive_watch_frames) =
+        mpsc::sync_channel::<(u64, Arc<Vec<u8>>, usize, usize)>(1);
+    let (power_frames, receive_power_frames) =
         mpsc::sync_channel::<(u64, Arc<Vec<u8>>, usize, usize)>(1);
     let (resource_frames, receive_resource_frames) =
         mpsc::sync_channel::<(u64, usize, Vec<u8>, usize, usize)>(1);
@@ -1457,6 +1460,7 @@ pub fn run(title: &str) -> io::Result<()> {
         while let Ok((generation, pixels, width, height)) = receive_collect_frames.recv() {
             let pixels = Arc::new(pixels);
             let _ = watch_frames.try_send((generation, Arc::clone(&pixels), width, height));
+            let _ = power_frames.try_send((generation, Arc::clone(&pixels), width, height));
             let actions = find_collect_resource_icons(&pixels, width, height);
             if collect_results
                 .send(ScanResult::CollectActions(generation, actions))
@@ -1472,6 +1476,18 @@ pub fn run(title: &str) -> io::Result<()> {
             let marks = find_deception_watch_icons(&pixels, width, height);
             if watch_results
                 .send(ScanResult::DeceptionWatch(generation, marks))
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    let power_results = results.clone();
+    thread::spawn(move || {
+        while let Ok((generation, pixels, width, height)) = receive_power_frames.recv() {
+            let marks = find_sixfold_power_icons(&pixels, width, height);
+            if power_results
+                .send(ScanResult::SixfoldPower(generation, marks))
                 .is_err()
             {
                 break;
@@ -1507,6 +1523,7 @@ pub fn run(title: &str) -> io::Result<()> {
     let mut full_work_bar_marks = Vec::new();
     let mut action_marks = Vec::new();
     let mut watch_marks = Vec::new();
+    let mut power_marks = Vec::new();
     let mut back_marks = Vec::new();
     let mut faction_marks = Vec::new();
     let mut close_marks = Vec::new();
@@ -1593,6 +1610,7 @@ pub fn run(title: &str) -> io::Result<()> {
             full_work_bar_marks.clear();
             action_marks.clear();
             watch_marks.clear();
+            power_marks.clear();
             back_marks.clear();
             faction_marks.clear();
             close_marks.clear();
@@ -1652,6 +1670,11 @@ pub fn run(title: &str) -> io::Result<()> {
                 ScanResult::DeceptionWatch(result_generation, found) => {
                     if result_generation == generation {
                         watch_marks = found;
+                    }
+                }
+                ScanResult::SixfoldPower(result_generation, found) => {
+                    if result_generation == generation {
+                        power_marks = found;
                     }
                 }
                 ScanResult::Back(result_generation, found) => {
@@ -1766,6 +1789,7 @@ pub fn run(title: &str) -> io::Result<()> {
                 full_work_bar_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 action_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 watch_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                power_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 back_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 faction_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
                 close_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
@@ -1785,6 +1809,7 @@ pub fn run(title: &str) -> io::Result<()> {
                     merge_work_bar_marks(&general_marks, &full_work_bar_marks, &completed_marks);
                 visible_marks.extend_from_slice(&action_marks);
                 visible_marks.extend_from_slice(&watch_marks);
+                visible_marks.extend_from_slice(&power_marks);
                 visible_marks.extend_from_slice(&back_marks);
                 visible_marks.extend_from_slice(&faction_marks);
                 visible_marks.extend_from_slice(&close_marks);

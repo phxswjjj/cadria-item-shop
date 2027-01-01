@@ -4,7 +4,7 @@ const TEMPLATE: &[u8; TEMPLATE_WIDTH * TEMPLATE_HEIGHT * 4] =
     include_bytes!("../assets/tool-icon.bgra");
 
 mod badges;
-mod watch;
+mod titles;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconKind {
@@ -27,6 +27,7 @@ pub enum IconKind {
     Leave,
     GeneralManufacture,
     DeceptionWatch,
+    SixfoldPower,
 
     CollectResourcesExpanded,
     CollectResourcesClosed,
@@ -54,6 +55,7 @@ impl IconKind {
             Self::Leave => "離開",
             Self::GeneralManufacture => "一般製造",
             Self::DeceptionWatch => "道具-欺詐懷錶",
+            Self::SixfoldPower => "道具-六合之力",
 
             Self::CollectResourcesExpanded => "收資源(展開)",
             Self::CollectResourcesClosed => "收資源(關閉)",
@@ -441,7 +443,12 @@ pub fn find_general_manufacture_icons(
 
 /// Find the deception watch title in a supplied frame or crop.
 pub fn find_deception_watch_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
-    watch::find(pixels, width, height)
+    titles::find(pixels, width, height)
+}
+
+/// Find the Sixfold Power item title in a supplied frame or crop.
+pub fn find_sixfold_power_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    titles::find_power(pixels, width, height)
 }
 
 /// Find the back button in a supplied frame or crop.
@@ -524,8 +531,11 @@ pub fn find_leave_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconM
 
 /// Verify a tracked work bar in a small crop. Coordinates are crop-relative.
 pub fn verify_work_bar_at(pixels: &[u8], width: usize, height: usize, previous: IconMatch) -> bool {
-    if previous.kind == IconKind::DeceptionWatch {
-        return watch::verify(pixels, width, height, previous);
+    if matches!(
+        previous.kind,
+        IconKind::DeceptionWatch | IconKind::SixfoldPower
+    ) {
+        return titles::verify(pixels, width, height, previous);
     }
     if matches!(
         previous.kind,
@@ -768,6 +778,7 @@ pub fn classify_resource_at(
         | IconKind::War
         | IconKind::Leave
         | IconKind::DeceptionWatch
+        | IconKind::SixfoldPower
         | IconKind::GeneralManufacture => {
             return None;
         }
@@ -938,6 +949,7 @@ pub fn find_icons(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> 
         .chain(find_faction_icons(pixels, width, height))
         .chain(find_general_manufacture_icons(pixels, width, height))
         .chain(find_deception_watch_icons(pixels, width, height))
+        .chain(find_sixfold_power_icons(pixels, width, height))
         .chain(find_back_icons(pixels, width, height))
         .chain(find_close_icons(pixels, width, height))
         .chain(find_reconnect_icons(pixels, width, height))
