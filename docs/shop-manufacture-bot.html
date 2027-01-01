@@ -5,26 +5,120 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>店舖製作 Bot · Cadria Item Shop</title>
   <style>
-    body { max-width: 820px; margin: 40px auto; padding: 0 20px; color: #172536; font: 16px/1.7 "Microsoft JhengHei", system-ui, sans-serif; }
-    h1, h2 { line-height: 1.3; } li { margin: 8px 0; } a { color: #006b78; }
-    table { width: 100%; border-collapse: collapse; margin: 18px 0; } th, td { border: 1px solid #d8e0e8; padding: 10px; text-align: left; vertical-align: top; }
-    @media (prefers-color-scheme: dark) { body { background: #101820; color: #ecf2f7; } th, td { border-color: #344653; } a { color: #71d9dd; } }
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f5f8; --panel: #fff; --ink: #172536; --muted: #536477;
+      --line: #d8e0e8; --accent: #006b78; --soft: #e1f3f3; --code: #edf1f5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101820; --panel: #19242e; --ink: #ecf2f7; --muted: #adbdcc;
+        --line: #344653; --accent: #71d9dd; --soft: #213d44; --code: #24333f;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; }
+    main, nav, header > div { max-width: 960px; margin: auto; padding-inline: 24px; }
+    header { background: var(--panel); border-bottom: 1px solid var(--line); }
+    header > div { padding-block: 36px 26px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.9rem, 4vw, 3rem); letter-spacing: -.035em; line-height: 1.2; }
+    h2 { font-size: 1.55rem; margin-bottom: 14px; }
+    h3 { font-size: 1.1rem; }
+    .eyebrow { color: var(--accent); font-weight: 700; letter-spacing: .08em; font-size: .8rem; margin-bottom: 8px; }
+    .sub, .muted, footer { color: var(--muted); }
+    .sub { margin-top: 10px; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px 22px; padding-block: 12px; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    nav a { font-weight: 650; text-decoration: none; }
+    nav a:hover, nav a:focus-visible { text-decoration: underline; }
+    section { margin-block: 26px; scroll-margin-top: 12px; }
+    article, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px; }
+    article p { margin-top: 6px; }
+    code { background: var(--code); border-radius: 4px; padding: 1px 4px; font: .89em/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+    ol, ul { padding-left: 1.5em; margin-block: 8px 0; }
+    li + li { margin-top: 5px; }
+    .note { border-left: 4px solid var(--accent); background: var(--soft); border-radius: 6px; padding: 12px 16px; margin-top: 14px; }
+    .step { display: grid; grid-template-columns: 42px 1fr; gap: 12px; align-items: start; }
+    .step + .step { margin-top: 10px; }
+    .number { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--soft); color: var(--accent); font-weight: 750; }
+    footer { max-width: 960px; margin: auto; padding: 10px 24px 34px; font-size: .88rem; }
+    @media (max-width: 560px) { main, nav, header > div { padding-inline: 16px; } }
   </style>
 </head>
 <body>
-  <p><a href="index.html">文件索引</a> · <a href="state-and-bot.html">狀態機與 MainBot 規則</a></p>
-  <h1>店舖製作 Bot</h1>
-  <p>此流程由 MainBot 管理，在「店舖」情境偵測到 <code>作業欄(空)</code> 時啟動。啟動時開始 1 分鐘冷卻，流程期間每次狀態更新最多執行一個操作。</p>
-  <table>
-    <thead><tr><th>步驟</th><th>操作與等待方式</th></tr></thead>
-    <tbody>
-      <tr><td>啟動</td><td>點擊 <code>作業欄(空)</code> 中心。</td></tr>
-      <tr><td>選擇道具</td><td>2 秒內尋找 <code>道具-六合之力</code> 並點擊。逾時就結束流程。</td></tr>
-      <tr><td>收取資源</td><td>接下來 2 秒內尋找 <code>收取資源</code>。找到就點擊，逾時也會前往製造結果搜尋。</td></tr>
-      <tr><td>製造結果</td><td>最多等 5 秒尋找 <code>製造(執行)</code> 或 <code>製造(鑽石)</code>。執行標記會被點擊並結束流程，鑽石標記會進入關閉步驟。逾時就結束。</td></tr>
-      <tr><td>關閉</td><td>鑽石結果出現後，在 2 秒內尋找並點擊 <code>關閉</code>。逾時就結束流程。</td></tr>
-    </tbody>
-  </table>
-  <p>店舖情境同時出現空作業欄和一般資源收取標記時，先啟動此製作流程。若流程尚未冷卻且沒有空作業欄製作可啟動，店舖的一般資源收取規則仍可執行。自動測試使用模擬標記，沒有驗證即時遊戲畫面操作。</p>
+  <header>
+    <div>
+      <p class="eyebrow">CADRIA ITEM SHOP · 專用 Bot 規則</p>
+      <h1>店舖製作 Bot</h1>
+      <p class="sub">在店舖情境偵測到空作業欄時，依序選擇六合之力並執行製作流程。</p>
+    </div>
+    <nav aria-label="文件導覽">
+      <a href="index.html">文件索引</a>
+      <a href="#conditions">啟動條件</a><a href="#action">操作方式</a>
+      <a href="#cooldown">冷卻與優先順序</a>
+      <a href="shop-orders-complete-bot.html">商舖訂單製作完成 Bot</a>
+      <a href="state-and-bot.html">狀態機與 Bot 規則</a>
+    </nav>
+  </header>
+  <main>
+    <section id="conditions">
+      <h2>啟動條件</h2>
+      <div class="grid">
+        <article>
+          <h3>目前情境</h3>
+          <p>狀態機判定為 <code>店舖</code> 情境。</p>
+        </article>
+        <article>
+          <h3>同時可見的標記</h3>
+          <p>畫面標記中存在 <code>作業欄(空)</code>。</p>
+        </article>
+      </div>
+      <p class="note">流程從點擊空作業欄時開始計算 1 分鐘冷卻。條件不成立或仍在冷卻時，不會啟動這個製作流程。</p>
+    </section>
+
+    <section id="action">
+      <h2>操作方式</h2>
+      <article class="step">
+        <span class="number">1</span>
+        <div><h3>點擊空作業欄</h3><p>點擊 <code>作業欄(空)</code> 標記中心。</p></div>
+      </article>
+      <article class="step">
+        <span class="number">2</span>
+        <div><h3>選擇六合之力</h3><p>在 5 秒內尋找 <code>道具-六合之力</code> 並點擊。逾時就結束流程。</p></div>
+      </article>
+      <article class="step">
+        <span class="number">3</span>
+        <div><h3>收取資源</h3><p>接下來 2 秒內尋找 <code>收取資源</code>。找到就點擊，逾時也會前往製造結果搜尋。</p></div>
+      </article>
+      <article class="step">
+        <span class="number">4</span>
+        <div><h3>處理製造結果</h3><p>最多等 5 秒尋找 <code>製造(執行)</code> 或 <code>製造(鑽石)</code>。找到「製造(執行)」就點擊並結束流程，找到「製造(鑽石)」則進入下一步。逾時就結束流程。</p></div>
+      </article>
+      <article class="step">
+        <span class="number">5</span>
+        <div><h3>關閉鑽石製作提示</h3><p>找到「製造(鑽石)」後，在 2 秒內尋找 <code>關閉</code> 標記並點擊。逾時就結束流程。</p></div>
+      </article>
+      <article class="step">
+        <span class="number">6</span>
+        <div><h3>返回</h3><p>點擊「關閉」後，在 2 秒內尋找 <code>返回</code> 標記並點擊。逾時就結束流程。</p></div>
+      </article>
+      <p class="note">每次狀態檢查最多送出一個操作。流程在執行期間由 MainBot 優先推進。</p>
+    </section>
+
+    <section id="cooldown">
+      <h2>冷卻與優先順序</h2>
+      <article>
+        <ul>
+          <li>點擊 <code>作業欄(空)</code> 時開始 1 分鐘冷卻，流程完成或逾時後也要等冷卻結束才可再次啟動。</li>
+          <li>若店舖情境同時有空作業欄與一般資源收取標記，MainBot 優先啟動店舖製作流程。</li>
+          <li>店舖製作流程正在執行時，MainBot 會先推進該流程，暫不執行一般資源收取操作。</li>
+          <li>製造(執行)分支在點擊後結束。製造(鑽石)分支需依序完成關閉與返回，或在任一步驟逾時後結束。</li>
+        </ul>
+      </article>
+    </section>
+  </main>
+  <footer>相關文件可參考 <a href="recognition.html">圖示辨識指南</a>、<a href="shop-orders-complete-bot.html">商舖訂單製作完成 Bot</a> 與 <a href="state-and-bot.html">狀態機與 Bot 規則</a>。</footer>
 </body>
 </html>

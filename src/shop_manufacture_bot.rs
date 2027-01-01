@@ -3,7 +3,7 @@ use crate::recognition::{IconKind, IconMatch};
 use crate::state::StateMachine;
 use std::time::{Duration, Instant};
 
-const ITEM_WAIT: Duration = Duration::from_secs(2);
+const ITEM_WAIT: Duration = Duration::from_secs(5);
 const RESOURCE_WAIT: Duration = Duration::from_secs(2);
 const RESULT_WAIT: Duration = Duration::from_secs(5);
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -14,6 +14,7 @@ enum Stage {
     Resource { deadline: Instant },
     Result { deadline: Instant },
     Close { deadline: Instant },
+    Return { deadline: Instant },
 }
 
 /// Executes the 六合之力 shop manufacture workflow after an empty work-bar click.
@@ -86,6 +87,19 @@ impl ShopManufactureBot {
             Stage::Close { deadline } => {
                 if now <= deadline
                     && let Some(mark) = find_mark(state, IconKind::Close)
+                {
+                    self.stage = Some(Stage::Return {
+                        deadline: now + CLOSE_WAIT,
+                    });
+                    return Some(click_center(mark));
+                }
+                if now >= deadline {
+                    self.stage = None;
+                }
+            }
+            Stage::Return { deadline } => {
+                if now <= deadline
+                    && let Some(mark) = find_mark(state, IconKind::Back)
                 {
                     self.stage = None;
                     return Some(click_center(mark));
@@ -183,15 +197,25 @@ mod tests {
             bot.next_action_at(&state, start + Duration::from_secs(5)),
             Some(BotAction::MouseClick { x: 70, y: 15 })
         );
+        assert!(bot.is_running());
+        state.update_at(
+            vec![mark(IconKind::Back, 80)],
+            start + Duration::from_secs(6),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, start + Duration::from_secs(6)),
+            Some(BotAction::MouseClick { x: 90, y: 15 })
+        );
+        assert!(!bot.is_running());
     }
 
     #[test]
-    fn missing_item_ends_flow_after_two_seconds() {
+    fn missing_item_ends_flow_after_five_seconds() {
         let start = Instant::now();
         let mut bot = ShopManufactureBot::default();
         let state = StateMachine::default();
         bot.start(mark(IconKind::WorkBarEmpty, 0), start);
-        bot.next_action_at(&state, start + Duration::from_secs(2));
+        bot.next_action_at(&state, start + Duration::from_secs(5));
         assert!(!bot.is_running());
     }
 
