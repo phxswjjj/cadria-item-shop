@@ -25,10 +25,22 @@ Windows 常駐程式。遊戲視窗位於前景時，程式會在視窗外緣顯
 
 在 PowerShell 執行 `cargo run --release`。預設比對包含 `Cadria Item Shop` 的視窗標題，忽略大小寫。若遊戲標題不同，指定標題的一部分。
 
+店舖製作 Bot 預設不啟用。啟動時加入 `--enable-shop-manufacture-bot` 才會啟用。
+
 前景視窗檢查、比對範例與 Overlay 顯示條件詳見 [視窗標題比對流程](docs/window-title-matching.html)。
 
 ```powershell
 cargo run --release -- --title "遊戲視窗標題"
+```
+
+```powershell
+cargo run --release -- --enable-shop-manufacture-bot
+```
+
+也可以同時指定視窗標題與啟用參數。
+
+```powershell
+cargo run --release -- --title "遊戲視窗標題" --enable-shop-manufacture-bot
 ```
 
 - 按 F12 結束程式。

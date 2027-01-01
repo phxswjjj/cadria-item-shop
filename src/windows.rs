@@ -1235,7 +1235,7 @@ impl ResourceTrack {
     }
 }
 
-pub fn run(title: &str) -> io::Result<()> {
+pub fn run(title: &str, enable_shop_manufacture_bot: bool) -> io::Result<()> {
     log_service::initialize();
     tracing::info!("application started");
     unsafe { SetProcessDpiAwarenessContext(-4isize as Handle) };
@@ -1256,7 +1256,7 @@ pub fn run(title: &str) -> io::Result<()> {
     let _hook = KeyboardHook(hook);
     let mut overlay = Overlay::new()?;
     let mut state_machine = StateMachine::default();
-    let mut main_bot = MainBot::default();
+    let mut main_bot = MainBot::new(enable_shop_manufacture_bot);
     let title = title.to_lowercase();
     let mut state = RuntimeState::Running;
     let (general_frames, receive_general_frames) =

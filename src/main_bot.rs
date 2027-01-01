@@ -26,6 +26,7 @@ const MANUFACTURE_RESOURCE_COOLDOWN: Duration = Duration::from_secs(60);
 #[derive(Debug)]
 pub struct MainBot {
     top_focus: TopFocusBot,
+    shop_manufacture_enabled: bool,
     active_shop_orders: Option<ShopOrdersBot>,
     active_shop_manufacture: Option<ShopManufactureBot>,
     active_faction_orders: Option<FactionOrdersBot>,
@@ -59,8 +60,16 @@ pub struct BotCommand {
 
 impl Default for MainBot {
     fn default() -> Self {
+        Self::new(false)
+    }
+}
+
+impl MainBot {
+    /// Create MainBot with the optional shop-manufacture flow setting.
+    pub fn new(shop_manufacture_enabled: bool) -> Self {
         Self {
             top_focus: TopFocusBot::default(),
+            shop_manufacture_enabled,
             active_shop_orders: None,
             active_shop_manufacture: None,
             active_faction_orders: None,
@@ -128,10 +137,11 @@ impl MainBot {
         } else {
             match state.scenario() {
                 Some(Scenario::Shop)
-                    if state
-                        .marks()
-                        .iter()
-                        .any(|mark| mark.kind == IconKind::WorkBarEmpty)
+                    if self.shop_manufacture_enabled
+                        && state
+                            .marks()
+                            .iter()
+                            .any(|mark| mark.kind == IconKind::WorkBarEmpty)
                         && self.last_shop_manufacture_start.is_none_or(|last| {
                             Instant::now().saturating_duration_since(last)
                                 >= SHOP_MANUFACTURE_COOLDOWN
@@ -241,7 +251,8 @@ impl MainBot {
             .iter()
             .find(|mark| mark.kind == IconKind::WorkBarEmpty)
             .copied();
-        if let Some(work_bar) = work_bar
+        if self.shop_manufacture_enabled
+            && let Some(work_bar) = work_bar
             && self
                 .last_shop_manufacture_start
                 .is_none_or(|last| now.saturating_duration_since(last) >= SHOP_MANUFACTURE_COOLDOWN)
@@ -590,7 +601,7 @@ mod tests {
     #[test]
     fn shop_empty_work_bar_starts_shop_manufacture_before_resource_collection() {
         let start = Instant::now();
-        let mut bot = MainBot::default();
+        let mut bot = MainBot::new(true);
         let mut state = StateMachine::default();
         state.update_at(
             vec![
@@ -613,6 +624,27 @@ mod tests {
             bot.next_action_at(&state, 600, start + Duration::from_secs(60)),
             Some(BotAction::MouseClick { x: 55, y: 60 })
         );
+    }
+
+    #[test]
+    fn shop_manufacture_is_disabled_by_default() {
+        let start = Instant::now();
+        let mut bot = MainBot::default();
+        let mut state = StateMachine::default();
+        state.update_at(
+            vec![
+                mark(IconKind::GoTown, 5, 5, 20, 20),
+                mark(IconKind::WorkBarEmpty, 40, 50, 30, 20),
+                mark(IconKind::CollectResourcesExpanded, 100, 50, 30, 20),
+            ],
+            start,
+        );
+
+        assert_eq!(
+            bot.next_action_at(&state, 600, start),
+            Some(BotAction::MouseClick { x: 115, y: 60 })
+        );
+        assert_eq!(bot.active_bot_name(), None);
     }
 
     #[test]

@@ -102,6 +102,11 @@
               <td>建立後執行一次點擊或游標移動，送出操作後立即丟棄。</td>
             </tr>
             <tr>
+              <td><a href="shop-manufacture-bot.html"><code>ShopManufactureBot</code></a></td>
+              <td>程式啟動時指定 <code>--enable-shop-manufacture-bot</code>，且店舖情境有「作業欄(空)」標記。</td>
+              <td>MainBot 保留執行中的流程，完成或逾時後丟棄。啟動參數未指定時不會建立此 Bot。</td>
+            </tr>
+            <tr>
               <td><code>ShopOrdersBot</code></td>
               <td>商舖訂單製作流程啟動條件成立，或「製造」情境中有符合冷卻條件的單次操作。</td>
               <td>單次操作完成後立即丟棄。多步驟製作流程則由 MainBot 保留執行中的實例，直到點擊「製造(執行)」或「關閉」，或流程逾時，再丟棄。</td>
