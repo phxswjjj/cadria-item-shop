@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>商舖製作完成 Bot · Cadria Item Shop</title>
+  <title>店舖製作完成 Bot · Cadria Item Shop</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -50,8 +50,8 @@
   <header>
     <div>
       <p class="eyebrow">CADRIA ITEM SHOP · 專用 Bot 規則</p>
-      <h1>商舖製作完成 Bot</h1>
-      <p class="sub">在商舖畫面辨識到完成的作業欄時，點擊其中心以收取完成品。</p>
+      <h1>店舖製作完成 Bot</h1>
+      <p class="sub">在店舖畫面辨識到完成的作業欄時，點擊其中心以收取完成品。</p>
     </div>
     <nav aria-label="文件導覽">
       <a href="index.html">文件索引</a>
@@ -66,7 +66,7 @@
       <div class="grid">
         <article>
           <h3>目前情境</h3>
-          <p>狀態機判定為 <code>商舖</code> 情境。</p>
+          <p>狀態機判定為 <code>店舖</code> 情境。</p>
         </article>
         <article>
           <h3>可見標記</h3>
@@ -89,7 +89,7 @@
       <h2>冷卻與優先順序</h2>
       <article>
         <ul>
-          <li>點擊成功產生後，MainBot 記錄商舖完成作業欄點擊時間，10 秒內不會再次啟動完成作業欄點擊。</li>
+          <li>點擊成功產生後，MainBot 記錄店舖完成作業欄點擊時間，10 秒內不會再次啟動完成作業欄點擊。</li>
           <li>完成作業欄點擊使用獨立的 10 秒冷卻。店舖製作流程另有 1 分鐘冷卻。</li>
           <li>若啟用店舖製作 Bot，且同時符合空作業欄製作流程與完成作業欄條件，MainBot 優先啟動空作業欄製作流程。</li>
           <li>若多步驟製作流程正在執行，MainBot 會先推進該流程，暫不建立完成作業欄 Bot。</li>

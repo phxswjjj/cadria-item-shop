@@ -12,7 +12,7 @@ use crate::top_focus_bot::TopFocusBot;
 use std::time::{Duration, Instant};
 
 const RESOURCE_CLICK_COOLDOWN: Duration = Duration::from_secs(60);
-const RESOURCE_MOVE_COOLDOWN: Duration = Duration::from_secs(60 * 60);
+const RESOURCE_MOVE_COOLDOWN: Duration = Duration::from_secs(30 * 60);
 const SHOP_ORDERS_CLICK_COOLDOWN: Duration = Duration::from_secs(10);
 const SHOP_COMPLETE_CLICK_COOLDOWN: Duration = Duration::from_secs(10);
 const SHOP_MANUFACTURE_COOLDOWN: Duration = Duration::from_secs(60);
