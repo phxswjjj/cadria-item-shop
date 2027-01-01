@@ -5,6 +5,7 @@ pub mod log_service;
 pub mod main_bot;
 pub mod recognition;
 pub mod resource_collection_bot;
+pub mod shop_complete_bot;
 pub mod shop_manufacture_bot;
 pub mod shop_orders_bot;
 pub mod shop_orders_complete_bot;

@@ -84,7 +84,7 @@
         </article>
         <article>
           <h3>MainBot</h3>
-            <p><code>MainBot</code> 依目前唯一情境決定何時建立並執行完整流程 Bot。一般資源收取交給 <code>ResourceCollectionBot</code>，店舖空作業欄製作交給 <code>ShopManufactureBot</code>，商舖訂單與製造交給 <code>ShopOrdersBot</code>，勢力訂單製作交給 <code>FactionOrdersBot</code>。</p>
+            <p><code>MainBot</code> 依目前唯一情境決定何時建立並執行完整流程 Bot。一般資源收取交給 <code>ResourceCollectionBot</code>，店舖空作業欄製作交給 <code>ShopManufactureBot</code>，完成作業欄交給 <code>ShopCompleteBot</code> 或 <code>ShopOrdersCompleteBot</code>，商舖訂單與製造交給 <code>ShopOrdersBot</code>，勢力訂單製作交給 <code>FactionOrdersBot</code>。</p>
         </article>
       </div>
     </section>
@@ -115,6 +115,11 @@
               <td><a href="faction-orders-manufacture-bot.html"><code>FactionOrdersBot</code></a></td>
               <td>「勢力」情境中同時辨識到「製造」與「作業欄(空)」標記。</td>
               <td>MainBot 保留執行中的流程，直到點擊「製造(執行)」或「關閉」，或流程逾時，再丟棄。</td>
+            </tr>
+            <tr>
+              <td><a href="shop-complete-bot.html"><code>ShopCompleteBot</code></a></td>
+              <td>情境為「店舖」，且有「作業欄(完成)」標記。</td>
+              <td>點擊完成作業欄標記中心後立即丟棄。再次操作的 10 秒冷卻由 MainBot 管理。</td>
             </tr>
             <tr>
               <td><a href="shop-orders-complete-bot.html"><code>ShopOrdersCompleteBot</code></a></td>

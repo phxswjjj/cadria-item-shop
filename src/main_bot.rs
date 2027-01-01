@@ -3,6 +3,7 @@ use crate::faction_orders_bot::FactionOrdersBot;
 use crate::faction_orders_complete_bot::FactionOrdersCompleteBot;
 use crate::recognition::{IconKind, IconMatch};
 use crate::resource_collection_bot::ResourceCollectionBot;
+use crate::shop_complete_bot::ShopCompleteBot;
 use crate::shop_manufacture_bot::ShopManufactureBot;
 use crate::shop_orders_bot::ShopOrdersBot;
 use crate::shop_orders_complete_bot::ShopOrdersCompleteBot;
@@ -13,6 +14,7 @@ use std::time::{Duration, Instant};
 const RESOURCE_CLICK_COOLDOWN: Duration = Duration::from_secs(60);
 const RESOURCE_MOVE_COOLDOWN: Duration = Duration::from_secs(60 * 60);
 const SHOP_ORDERS_CLICK_COOLDOWN: Duration = Duration::from_secs(10);
+const SHOP_COMPLETE_CLICK_COOLDOWN: Duration = Duration::from_secs(10);
 const SHOP_MANUFACTURE_COOLDOWN: Duration = Duration::from_secs(60);
 const FACTION_ORDERS_COMPLETE_COOLDOWN: Duration = Duration::from_secs(10);
 const MANUFACTURE_MARKER_COOLDOWN: Duration = Duration::from_secs(60);
@@ -33,6 +35,7 @@ pub struct MainBot {
     last_resource_click: Option<Instant>,
     last_resource_move: Option<Instant>,
     last_shop_orders_click: Option<Instant>,
+    last_shop_complete_click: Option<Instant>,
     last_shop_manufacture_start: Option<Instant>,
     last_faction_orders_flow_completed: Option<Instant>,
     last_faction_orders_click: Option<Instant>,
@@ -76,6 +79,7 @@ impl MainBot {
             last_resource_click: None,
             last_resource_move: None,
             last_shop_orders_click: None,
+            last_shop_complete_click: None,
             last_shop_manufacture_start: None,
             last_faction_orders_flow_completed: None,
             last_faction_orders_click: None,
@@ -148,6 +152,18 @@ impl MainBot {
                         }) =>
                 {
                     "ShopManufactureBot"
+                }
+                Some(Scenario::Shop)
+                    if state
+                        .marks()
+                        .iter()
+                        .any(|mark| mark.kind == IconKind::WorkBarComplete)
+                        && self.last_shop_complete_click.is_none_or(|last| {
+                            Instant::now().saturating_duration_since(last)
+                                >= SHOP_COMPLETE_CLICK_COOLDOWN
+                        }) =>
+                {
+                    "ShopCompleteBot"
                 }
                 Some(Scenario::Shop) => "ResourceCollectionBot",
                 Some(Scenario::ShopOrders)
@@ -262,6 +278,21 @@ impl MainBot {
             self.last_shop_manufacture_start = Some(now);
             self.active_shop_manufacture = Some(flow);
             return Some(action);
+        }
+        let has_completed_work_bar = state
+            .marks()
+            .iter()
+            .any(|mark| mark.kind == IconKind::WorkBarComplete);
+        if has_completed_work_bar
+            && self.last_shop_complete_click.is_none_or(|last| {
+                now.saturating_duration_since(last) >= SHOP_COMPLETE_CLICK_COOLDOWN
+            })
+        {
+            let action = ShopCompleteBot.next_action(state);
+            if action.is_some() {
+                self.last_shop_complete_click = Some(now);
+                return action;
+            }
         }
         self.start_resource_flow(state, screen_height, now)
     }
@@ -624,6 +655,51 @@ mod tests {
             bot.next_action_at(&state, 600, start + Duration::from_secs(60)),
             Some(BotAction::MouseClick { x: 55, y: 60 })
         );
+    }
+
+    #[test]
+    fn launches_shop_completed_work_bar_bot_with_its_own_cooldown() {
+        let start = Instant::now();
+        let mut bot = MainBot::default();
+        let mut state = StateMachine::default();
+        state.update_at(
+            vec![
+                mark(IconKind::GoTown, 10, 10, 80, 20),
+                mark(IconKind::WorkBarComplete, 200, 120, 30, 10),
+            ],
+            start,
+        );
+        let expected = Some(BotAction::MouseClick { x: 215, y: 125 });
+        assert_eq!(bot.next_action_at(&state, 500, start), expected);
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(9)),
+            None
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 500, start + Duration::from_secs(10)),
+            expected
+        );
+    }
+
+    #[test]
+    fn shop_manufacture_precedes_completed_work_bar_when_both_are_visible() {
+        let start = Instant::now();
+        let mut bot = MainBot::new(true);
+        let mut state = StateMachine::default();
+        state.update_at(
+            vec![
+                mark(IconKind::GoTown, 10, 10, 80, 20),
+                mark(IconKind::WorkBarEmpty, 180, 100, 50, 60),
+                mark(IconKind::WorkBarComplete, 200, 120, 30, 10),
+            ],
+            start,
+        );
+
+        assert_eq!(
+            bot.next_action_at(&state, 500, start),
+            Some(BotAction::MouseClick { x: 205, y: 130 })
+        );
+        assert_eq!(bot.active_bot_name(), Some("ShopManufactureBot"));
     }
 
     #[test]

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>商舖製作完成 Bot · Cadria Item Shop</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f5f8; --panel: #fff; --ink: #172536; --muted: #536477;
+      --line: #d8e0e8; --accent: #006b78; --soft: #e1f3f3; --code: #edf1f5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101820; --panel: #19242e; --ink: #ecf2f7; --muted: #adbdcc;
+        --line: #344653; --accent: #71d9dd; --soft: #213d44; --code: #24333f;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; }
+    main, nav, header > div { max-width: 960px; margin: auto; padding-inline: 24px; }
+    header { background: var(--panel); border-bottom: 1px solid var(--line); }
+    header > div { padding-block: 36px 26px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.9rem, 4vw, 3rem); letter-spacing: -.035em; line-height: 1.2; }
+    h2 { font-size: 1.55rem; margin-bottom: 14px; }
+    h3 { font-size: 1.1rem; }
+    .eyebrow { color: var(--accent); font-weight: 700; letter-spacing: .08em; font-size: .8rem; margin-bottom: 8px; }
+    .sub, .muted, footer { color: var(--muted); }
+    .sub { margin-top: 10px; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px 22px; padding-block: 12px; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    nav a { font-weight: 650; text-decoration: none; }
+    nav a:hover, nav a:focus-visible { text-decoration: underline; }
+    section { margin-block: 26px; scroll-margin-top: 12px; }
+    article, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px; }
+    article p { margin-top: 6px; }
+    code { background: var(--code); border-radius: 4px; padding: 1px 4px; font: .89em/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+    ol, ul { padding-left: 1.5em; margin-block: 8px 0; }
+    li + li { margin-top: 5px; }
+    .note { border-left: 4px solid var(--accent); background: var(--soft); border-radius: 6px; padding: 12px 16px; margin-top: 14px; }
+    .step { display: grid; grid-template-columns: 42px 1fr; gap: 12px; align-items: start; }
+    .number { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--soft); color: var(--accent); font-weight: 750; }
+    footer { max-width: 960px; margin: auto; padding: 10px 24px 34px; font-size: .88rem; }
+    @media (max-width: 560px) { main, nav, header > div { padding-inline: 16px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">CADRIA ITEM SHOP · 專用 Bot 規則</p>
+      <h1>商舖製作完成 Bot</h1>
+      <p class="sub">在商舖畫面辨識到完成的作業欄時，點擊其中心以收取完成品。</p>
+    </div>
+    <nav aria-label="文件導覽">
+      <a href="index.html">文件索引</a>
+      <a href="#conditions">啟動條件</a><a href="#action">操作方式</a>
+      <a href="#cooldown">冷卻與優先順序</a><a href="shop-orders-manufacture-bot.html">商舖訂單製作 Bot</a>
+      <a href="state-and-bot.html">狀態機與 Bot 規則</a>
+    </nav>
+  </header>
+  <main>
+    <section id="conditions">
+      <h2>啟動條件</h2>
+      <div class="grid">
+        <article>
+          <h3>目前情境</h3>
+          <p>狀態機判定為 <code>商舖</code> 情境。</p>
+        </article>
+        <article>
+          <h3>可見標記</h3>
+          <p>畫面辨識到 <code>作業欄(完成)</code>。</p>
+        </article>
+      </div>
+      <p class="note">條件不成立時不會產生操作。此 Bot 只負責點擊完成作業欄，不會啟動製作流程或點擊空作業欄。</p>
+    </section>
+
+    <section id="action">
+      <h2>操作方式</h2>
+      <article class="step">
+        <span class="number">1</span>
+        <div><h3>點擊完成作業欄</h3><p>從目前標記清單中取第一個 <code>作業欄(完成)</code>，以標記矩形中心送出左鍵點擊。</p></div>
+      </article>
+      <p class="note">中心位置由標記的左上角與寬、高計算。若同時辨識到多個完成作業欄，每次操作只會點擊清單中的第一個，後續作業欄需等下一次規則檢查。</p>
+    </section>
+
+    <section id="cooldown">
+      <h2>冷卻與優先順序</h2>
+      <article>
+        <ul>
+          <li>點擊成功產生後，MainBot 記錄商舖完成作業欄點擊時間，10 秒內不會再次啟動完成作業欄點擊。</li>
+          <li>完成作業欄點擊使用獨立的 10 秒冷卻。店舖製作流程另有 1 分鐘冷卻。</li>
+          <li>若啟用店舖製作 Bot，且同時符合空作業欄製作流程與完成作業欄條件，MainBot 優先啟動空作業欄製作流程。</li>
+          <li>若多步驟製作流程正在執行，MainBot 會先推進該流程，暫不建立完成作業欄 Bot。</li>
+          <li>每次狀態檢查最多送出一個操作。完成作業欄 Bot 執行一次後即丟棄，由 MainBot 在條件與冷卻允許時重新建立。</li>
+        </ul>
+      </article>
+    </section>
+  </main>
+  <footer>相關文件可參考 <a href="recognition.html">圖示辨識指南</a>、<a href="shop-orders-manufacture-bot.html">商舖訂單製作 Bot</a> 與 <a href="state-and-bot.html">狀態機與 Bot 規則</a>。</footer>
+</body>
+</html>
+
