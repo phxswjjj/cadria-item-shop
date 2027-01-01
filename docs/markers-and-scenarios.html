@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>標記清單與情境定義 · Cadria Item Shop</title>
+  <style>
+    :root { color-scheme: light dark; --bg:#f3f5f8; --panel:#fff; --ink:#172536; --muted:#536477; --line:#d8e0e8; --accent:#006b78; --soft:#e1f3f3; }
+    @media(prefers-color-scheme:dark) { :root { --bg:#101820; --panel:#19242e; --ink:#ecf2f7; --muted:#adbdcc; --line:#344653; --accent:#71d9dd; --soft:#213d44; } }
+    * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.65 "Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif; }
+    header, main, footer { max-width:1060px; margin:auto; padding-inline:24px; } header { padding-block:32px 16px; }
+    h1,h2,h3,p { margin:0; } h1 { font-size:clamp(1.9rem,4vw,3rem); } h2 { margin-bottom:12px; } h3 { font-size:1.16rem; }
+    nav { display:flex; flex-wrap:wrap; gap:10px 20px; margin-top:14px; } a { color:var(--accent); text-underline-offset:3px; }
+    section { margin-block:26px; } .muted,footer { color:var(--muted); } .panel,.marker { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; }
+    .marker { display:grid; grid-template-columns:minmax(135px, 240px) 1fr; align-items:center; gap:18px; }
+    .list { display:grid; gap:10px; } .images { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px; padding:8px; background:#71809022; border-radius:8px; min-height:70px; }
+    .images img { display:block; max-width:100%; max-height:112px; object-fit:contain; } .images a { max-width:100%; }
+    .role { display:inline-block; color:var(--accent); background:var(--soft); border-radius:20px; padding:0 9px; font-size:.85rem; margin:3px 0; }
+    .table-wrap { overflow-x:auto; } table { border-collapse:collapse; width:100%; min-width:560px; } th,td { text-align:left; vertical-align:top; padding:10px; border-bottom:1px solid var(--line); } tr:last-child td { border-bottom:0; }
+    code { font-family:Consolas,monospace; overflow-wrap:anywhere; } .note { background:var(--soft); border-left:4px solid var(--accent); padding:12px 16px; margin-top:12px; border-radius:6px; }
+    footer { padding-block:12px 32px; } @media(max-width:580px) { header,main,footer { padding-inline:14px; } .marker { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <p class="muted">CADRIA ITEM SHOP · 技術文件</p>
+    <h1>標記清單與情境定義</h1>
+    <p class="muted">依目前程式的標記種類、搜尋區域、辨識方式與情境規則整理。</p>
+    <nav aria-label="文件導覽"><a href="index.html">文件索引</a><a href="#markers">所有標記</a><a href="#scenarios">情境定義</a><a href="#flows">流程用途</a><a href="recognition.html">辨識指南</a><a href="state-and-bot.html">狀態與 Bot</a></nav>
+  </header>
+  <main>
+    <section id="markers">
+      <h2>所有標記（22 種）</h2>
+      <p class="muted">區域以遊戲視窗為基準。勢力、一般製造、返回、GO城鎮、收資源與關閉的限定區域，寬高各至少 256 像素，並裁切至視窗內。標記有搜尋間隔，實際更新時間也受擷取與比對耗時影響。點選圖片可開啟原圖。</p>
+      <div class="list">
+      <article class="marker">
+        <div class="images"><a href="../assets/tool-icon.png"><img loading="lazy" src="../assets/tool-icon.png" alt="作業欄(空) 範本"></a><a href="../assets/general-work-bar-empty-small.png"><img loading="lazy" src="../assets/general-work-bar-empty-small.png" alt="作業欄(空) 範本"></a><a href="../assets/general-work-bar-empty-compact.png"><img loading="lazy" src="../assets/general-work-bar-empty-compact.png" alt="作業欄(空) 範本"></a><a href="../assets/robot-work-bar-empty.png"><img loading="lazy" src="../assets/robot-work-bar-empty.png" alt="作業欄(空) 範本"></a></div>
+        <div><h3>作業欄(空)</h3><p class="role">狀態／操作</p><p><strong>搜尋範圍及間隔</strong>　底部 30%（100 ms），全視窗補掃（500 ms）</p><p>多個空欄位範本統一標記。以金色邊框與像素取樣篩選，重疊結果合併。完成標記優先於同位置的空欄。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/general-work-bar-complete.png"><img loading="lazy" src="../assets/general-work-bar-complete.png" alt="作業欄(完成) 範本"></a></div>
+        <div><h3>作業欄(完成)</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　底部 30% 全寬（100 ms）</p><p>比對完成文字與描邊，優先使用最近辨識的寬度，定期嘗試其他尺寸。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/resource-expanded.png"><img loading="lazy" src="../assets/resource-expanded.png" alt="收資源(展開) 範本"></a></div>
+        <div><h3>收資源(展開)</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　右上 35% 寬、35% 高（100 ms）</p><p>先比對圓框，再比較中央箭頭，與關閉狀態分開。店舖情境可點擊。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/resource-closed.png"><img loading="lazy" src="../assets/resource-closed.png" alt="收資源(關閉) 範本"></a></div>
+        <div><h3>收資源(關閉)</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　右上 35% 寬、35% 高（100 ms）</p><p>以箭頭方向區分。店舖情境可從標記中心向下移動游標。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/collect-resource-action.png"><img loading="lazy" src="../assets/collect-resource-action.png" alt="收取資源 範本"></a></div>
+        <div><h3>收取資源</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　全視窗（200 ms）</p><p>比對箱子與文字，容許背景變化。用於製作流程。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/faction.png"><img loading="lazy" src="../assets/faction.png" alt="勢力 範本"></a></div>
+        <div><h3>勢力</h3><p class="role">情境</p><p><strong>搜尋範圍及間隔</strong>　左上 25% 寬、30% 高（100 ms）</p><p>比對紫色旗幟與文字，對應勢力情境。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/general-manufacture.png"><img loading="lazy" src="../assets/general-manufacture.png" alt="一般製造 範本"></a></div>
+        <div><h3>一般製造</h3><p class="role">情境</p><p><strong>搜尋範圍及間隔</strong>　左上 25% 寬、30% 高（100 ms）</p><p>比對圓形徽章與文字，對應一般製造情境。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/war.png"><img loading="lazy" src="../assets/war.png" alt="戰爭 範本"></a></div>
+        <div><h3>戰爭</h3><p class="role">情境</p><p><strong>搜尋範圍及間隔</strong>　左上半區（100 ms）</p><p>比對戰爭徽章。分頁標題亦可用來確認戰爭區域的操作按鈕。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/shop-orders.png"><img loading="lazy" src="../assets/shop-orders.png" alt="商鋪訂單 範本"></a></div>
+        <div><h3>商鋪訂單</h3><p class="role">情境</p><p><strong>搜尋範圍及間隔</strong>　上方中央 40% 寬、25% 高（100 ms）</p><p>比對標題與背景，對應商舖訂單情境。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/go-town.png"><img loading="lazy" src="../assets/go-town.png" alt="GO城鎮 範本"></a></div>
+        <div><h3>GO城鎮</h3><p class="role">情境</p><p><strong>搜尋範圍及間隔</strong>　左下 25% 寬、30% 高（100 ms）</p><p>與返回共用擷取，辨識城鎮入口後進入店舖情境。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/back.png"><img loading="lazy" src="../assets/back.png" alt="返回 範本"></a></div>
+        <div><h3>返回</h3><p class="role">導覽</p><p><strong>搜尋範圍及間隔</strong>　左下 25% 寬、30% 高（100 ms）</p><p>比對門框及箭頭，與 GO城鎮分別辨識。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/manufacture.png"><img loading="lazy" src="../assets/manufacture.png" alt="製造 範本"></a></div>
+        <div><h3>製造</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　右側 30% 全高（100 ms）</p><p>比對金色按鈕與文字，排除執行、鑽石及戰爭標記的重疊結果。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/manufacture-execute.png"><img loading="lazy" src="../assets/manufacture-execute.png" alt="製造(執行) 範本"></a></div>
+        <div><h3>製造(執行)</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　底部 30% 全寬（100 ms）</p><p>比對製造文字與右上角 [D] 提示。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/manufacture-diamond.png"><img loading="lazy" src="../assets/manufacture-diamond.png" alt="製造(鑽石) 範本"></a></div>
+        <div><h3>製造(鑽石)</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　底部 30% 全寬（100 ms）</p><p>比對製造按鈕及藍色鑽石圖示。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/leave.png"><img loading="lazy" src="../assets/leave.png" alt="離開 範本"></a></div>
+        <div><h3>離開</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　底部 30% 全寬（100 ms）</p><p>比對紅色按鈕及離開文字，排除取消按鈕。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/war-manufacture.png"><img loading="lazy" src="../assets/war-manufacture.png" alt="戰爭-製造 範本"></a><a href="../assets/war-heading.png"><img loading="lazy" src="../assets/war-heading.png" alt="戰爭-製造 範本"></a><a href="../assets/war-heading-alt.png"><img loading="lazy" src="../assets/war-heading-alt.png" alt="戰爭-製造 範本"></a></div>
+        <div><h3>戰爭-製造</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　左上半區（100 ms）</p><p>區域內先確認戰爭徽章或分頁，再辨識製造按鈕。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/war-submit.png"><img loading="lazy" src="../assets/war-submit.png" alt="戰爭-提交 範本"></a><a href="../assets/war-heading.png"><img loading="lazy" src="../assets/war-heading.png" alt="戰爭-提交 範本"></a></div>
+        <div><h3>戰爭-提交</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　左上半區（100 ms）</p><p>確認戰爭徽章或分頁後比對綠色提交按鈕，容許數量變動。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/submit.png"><img loading="lazy" src="../assets/submit.png" alt="提交 範本"></a></div>
+        <div><h3>提交</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　右半邊全高（200 ms）</p><p>比對綠色按鈕與提交文字。與戰爭提交分開標記。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/close.png"><img loading="lazy" src="../assets/close.png" alt="關閉 範本"></a></div>
+        <div><h3>關閉</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　右上 35% 寬、35% 高（100 ms）</p><p>比對圓框與橘紅色叉號。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/reconnect.png"><img loading="lazy" src="../assets/reconnect.png" alt="重連 範本"></a></div>
+        <div><h3>重連</h3><p class="role">操作</p><p><strong>搜尋範圍及間隔</strong>　水平中央 50%、垂直約 40% 至 90%（100 ms）</p><p>比對綠色按鈕與重連文字。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/deception-watch-title.png"><img loading="lazy" src="../assets/deception-watch-title.png" alt="道具-欺詐懷錶 範本"></a></div>
+        <div><h3>道具-欺詐懷錶</h3><p class="role">道具</p><p><strong>搜尋範圍及間隔</strong>　全視窗（200 ms）</p><p>比對白色名稱文字，避開等級與材料數量。</p></div>
+      </article>
+      <article class="marker">
+        <div class="images"><a href="../assets/power-title.png"><img loading="lazy" src="../assets/power-title.png" alt="道具-六合之力 範本"></a></div>
+        <div><h3>道具-六合之力</h3><p class="role">道具／操作</p><p><strong>搜尋範圍及間隔</strong>　全視窗（200 ms）</p><p>比對白色名稱文字，避開等級與材料數量。店舖製作流程會使用。</p></div>
+      </article>
+      </div>
+      <p class="note">程式在前景遊戲視窗顯示標記，並複查已找到的位置。Caps Lock 開啟時暫停，F12 結束。圖片為辨識範本，部分標框只涵蓋文字。</p>
+    </section>
+    <section id="scenarios">
+      <h2>情境定義</h2>
+      <div class="panel table-wrap">
+        <table>
+          <thead><tr><th>情境</th><th>程式名稱</th><th>成立條件</th></tr></thead>
+          <tbody>
+            <tr><td>勢力戰爭</td><td><code>FactionWar</code></td><td>有「戰爭」標記，最高優先。</td></tr>
+            <tr><td>一般製造</td><td><code>GeneralManufacture</code></td><td>有「一般製造」標記，次於勢力戰爭。</td></tr>
+            <tr><td>製造</td><td><code>Manufacture</code></td><td>由呼叫端透過 <code>enter_scenario</code> 進入，狀態機支援維持 60 秒。戰爭或一般製造標記可提前覆蓋。目前正式執行流程未見進入此情境的呼叫。</td></tr>
+            <tr><td>商舖訂單</td><td><code>ShopOrders</code></td><td>有「商鋪訂單」標記，優先於勢力與店舖。</td></tr>
+            <tr><td>勢力</td><td><code>Faction</code></td><td>有「勢力」標記，且未命中較高優先情境。</td></tr>
+            <tr><td>店舖</td><td><code>Shop</code></td><td>有「GO城鎮」標記，且未命中較高優先情境。</td></tr>
+            <tr><td>無</td><td><code>None</code></td><td>沒有符合情境的標記，也沒有有效的限時製造情境。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">狀態機同時只保留一個情境。標記消失後依目前標記重新判定。有效的限時製造情境會先於商舖訂單、勢力與店舖保留。</p>
+    </section>
+    <section id="flows">
+      <h2>情境與流程用途</h2>
+      <div class="panel table-wrap">
+        <table>
+          <thead><tr><th>情境</th><th>主要條件與用途</th></tr></thead>
+          <tbody>
+            <tr><td>店舖</td><td>有空作業欄且符合冷卻時啟動 <a href="shop-manufacture-bot.html">店舖製作 Bot</a>，尋找六合之力。其他情況依展開／關閉標記執行 <a href="resource-collection-bot.html">資源收取</a>。</td></tr>
+            <tr><td>商舖訂單</td><td>「製造」與「作業欄(空)」觸發 <a href="shop-orders-manufacture-bot.html">製作流程</a>。「製造」與「作業欄(完成)」可觸發 <a href="shop-orders-complete-bot.html">完成收取</a>。空欄製作優先，並受冷卻與重入條件限制。</td></tr>
+            <tr><td>勢力</td><td>「製造」與「作業欄(空)」觸發 <a href="faction-orders-manufacture-bot.html">製作流程</a>。「製造」與「作業欄(完成)」可觸發 <a href="faction-orders-complete-bot.html">完成收取</a>。空欄製作優先。</td></tr>
+            <tr><td>製造</td><td>狀態機支援進入後等待 2 秒再處理「製造(執行)」，也可處理「收取資源」。實際啟動限制見上方情境定義。</td></tr>
+            <tr><td>一般製造、勢力戰爭</td><td>目前 MainBot 不會單憑這兩種情境啟動製作或提交操作。相關按鈕仍可辨識與顯示。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">辨識標記與情境可分別存在。執行中的多步驟流程由 MainBot 保留，依流程規則及逾時結束。完整規則與冷卻請參閱 <a href="state-and-bot.html">狀態機與 MainBot 規則</a>。</p>
+    </section>
+  </main>
+  <footer>對照來源 <code>src/recognition.rs</code>、<code>src/recognition/badges.rs</code>、<code>src/recognition/titles.rs</code>、<code>src/windows.rs</code>、<code>src/state.rs</code>、<code>src/main_bot.rs</code>。</footer>
+</body>
+</html>
+
