@@ -69,6 +69,15 @@ impl ShopOrdersBot {
         self.manufacture_stage.is_some()
     }
 
+    pub(crate) fn start_manufacture(&mut self, marker: IconMatch, now: Instant) -> BotAction {
+        self.last_shop_orders_click = Some(now);
+        self.manufacture_entry_armed = false;
+        self.manufacture_stage = Some(ManufactureStage::Resources {
+            deadline: now + RESOURCE_WAIT,
+        });
+        click_center(marker)
+    }
+
     pub(crate) fn click_mark(&mut self, state: &StateMachine, kind: IconKind) -> Option<BotAction> {
         find_mark(state, kind).map(click_center)
     }
@@ -86,12 +95,7 @@ impl ShopOrdersBot {
                     now.saturating_duration_since(last_click) >= SHOP_ORDERS_CLICK_COOLDOWN
                 })
             {
-                self.last_shop_orders_click = Some(now);
-                self.manufacture_entry_armed = false;
-                self.manufacture_stage = Some(ManufactureStage::Resources {
-                    deadline: now + RESOURCE_WAIT,
-                });
-                return Some(click_center(manufacture));
+                return Some(self.start_manufacture(manufacture, now));
             }
             return None;
         }
