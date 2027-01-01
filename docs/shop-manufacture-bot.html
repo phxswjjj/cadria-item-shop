@@ -52,7 +52,7 @@
     <div>
       <p class="eyebrow">CADRIA ITEM SHOP · 專用 Bot 規則</p>
       <h1>店舖製作 Bot</h1>
-      <p class="sub">在店舖情境偵測到空作業欄時，依序選擇製作道具並執行製作流程。</p>
+      <p class="sub">在店舖情境偵測到空作業欄時，選擇製作道具後關閉提示並返回。</p>
     </div>
     <nav aria-label="文件導覽">
       <a href="index.html">文件索引</a>
@@ -90,20 +90,16 @@
       </article>
       <article class="step">
         <span class="number">3</span>
-        <div><h3>收取資源</h3><p>接下來 2 秒內尋找 <code>收取資源</code>。找到就點擊，逾時也會前往製造結果搜尋。</p></div>
-      </article>
-      <article class="step">
-        <span class="number">4</span>
         <div>
-          <h3>處理製造結果</h3>
-          <p>最多等 5 秒尋找 <code>製造(執行)</code> 或 <code>製造(鑽石)</code>。找到「製造(執行)」就點擊並結束流程。找到「製造(鑽石)」後，在 2 秒內尋找 <code>關閉</code> 標記並點擊，2 秒內沒找到就停止流程。製造結果逾時也會結束流程。</p>
+          <h3>關閉提示或直接返回</h3>
+          <p>點擊道具後，在 2 秒內尋找 <code>關閉</code> 或 <code>返回</code>。找到「關閉」就點擊並進入下一步。沒有「關閉」但找到「返回」時，直接點擊「返回」並結束流程。兩個標記都沒找到就結束流程。</p>
         </div>
       </article>
       <article class="step">
-        <span class="number">5</span>
+        <span class="number">4</span>
         <div><h3>返回</h3><p>點擊「關閉」後，在 2 秒內尋找 <code>返回</code> 標記並點擊。逾時就結束流程。</p></div>
       </article>
-      <p class="note">每次狀態檢查最多送出一個操作。流程在執行期間由 MainBot 優先推進。</p>
+      <p class="note">材料符合條件時，道具點擊後不會出現資源收取或製造結果視窗，因此流程略過這些等待，直接處理「關閉」與「返回」。每次狀態檢查最多送出一個操作，流程執行期間由 MainBot 優先推進。</p>
     </section>
 
     <section id="cooldown">
@@ -113,7 +109,7 @@
           <li>點擊 <code>作業欄(空)</code> 時開始 1 分鐘冷卻，流程完成或逾時後也要等冷卻結束才可再次啟動。</li>
           <li>若店舖情境同時有空作業欄與一般資源收取標記，MainBot 優先啟動店舖製作流程。</li>
           <li>店舖製作流程正在執行時，MainBot 會先推進該流程，暫不執行一般資源收取操作。</li>
-          <li>製造(執行)分支在點擊後結束。製造(鑽石)分支需依序完成關閉與返回，或在任一步驟逾時後結束。</li>
+          <li>材料符合條件時不等待「收取資源」或製造結果標記。若關閉標記不存在但返回標記可見，會直接點擊返回。</li>
         </ul>
       </article>
     </section>
