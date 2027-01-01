@@ -43,7 +43,7 @@ impl ShopManufactureBot {
         match self.stage? {
             Stage::Item { deadline } => {
                 if now <= deadline
-                    && let Some(mark) = find_mark(state, IconKind::SixfoldPower)
+                    && let Some(mark) = find_item_mark(state)
                 {
                     self.stage = Some(Stage::Resource {
                         deadline: now + RESOURCE_WAIT,
@@ -117,6 +117,10 @@ fn find_mark(state: &StateMachine, kind: IconKind) -> Option<IconMatch> {
     state.marks().iter().find(|mark| mark.kind == kind).copied()
 }
 
+fn find_item_mark(state: &StateMachine) -> Option<IconMatch> {
+    find_mark(state, IconKind::SixfoldPower).or_else(|| find_mark(state, IconKind::DeceptionWatch))
+}
+
 #[cfg(test)]
 mod tests {
     use super::ShopManufactureBot;
@@ -145,7 +149,7 @@ mod tests {
             BotAction::MouseClick { x: 10, y: 15 }
         );
         state.update_at(
-            vec![mark(IconKind::SixfoldPower, 20)],
+            vec![mark(IconKind::DeceptionWatch, 20)],
             start + Duration::from_secs(1),
         );
         assert_eq!(
