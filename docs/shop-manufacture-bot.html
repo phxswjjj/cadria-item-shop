@@ -94,14 +94,13 @@
       </article>
       <article class="step">
         <span class="number">4</span>
-        <div><h3>處理製造結果</h3><p>最多等 5 秒尋找 <code>製造(執行)</code> 或 <code>製造(鑽石)</code>。找到「製造(執行)」就點擊並結束流程，找到「製造(鑽石)」則進入下一步。逾時就結束流程。</p></div>
+        <div>
+          <h3>處理製造結果</h3>
+          <p>最多等 5 秒尋找 <code>製造(執行)</code> 或 <code>製造(鑽石)</code>。找到「製造(執行)」就點擊並結束流程。找到「製造(鑽石)」後，在 2 秒內尋找 <code>關閉</code> 標記並點擊，2 秒內沒找到就停止流程。製造結果逾時也會結束流程。</p>
+        </div>
       </article>
       <article class="step">
         <span class="number">5</span>
-        <div><h3>關閉鑽石製作提示</h3><p>找到「製造(鑽石)」後，在 2 秒內尋找 <code>關閉</code> 標記並點擊。逾時就結束流程。</p></div>
-      </article>
-      <article class="step">
-        <span class="number">6</span>
         <div><h3>返回</h3><p>點擊「關閉」後，在 2 秒內尋找 <code>返回</code> 標記並點擊。逾時就結束流程。</p></div>
       </article>
       <p class="note">每次狀態檢查最多送出一個操作。流程在執行期間由 MainBot 優先推進。</p>

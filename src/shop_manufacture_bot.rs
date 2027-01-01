@@ -6,14 +6,15 @@ use std::time::{Duration, Instant};
 const ITEM_WAIT: Duration = Duration::from_secs(10);
 const RESOURCE_WAIT: Duration = Duration::from_secs(2);
 const RESULT_WAIT: Duration = Duration::from_secs(5);
-const CLOSE_WAIT: Duration = Duration::from_secs(2);
+const DIAMOND_CLOSE_WAIT: Duration = Duration::from_secs(2);
+const RETURN_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy)]
 enum Stage {
     Item { deadline: Instant },
     Resource { deadline: Instant },
     Result { deadline: Instant },
-    Close { deadline: Instant },
+    DiamondClose { deadline: Instant },
     Return { deadline: Instant },
 }
 
@@ -77,19 +78,19 @@ impl ShopManufactureBot {
                     return Some(click_center(mark));
                 }
                 if now <= deadline && find_mark(state, IconKind::ManufactureDiamond).is_some() {
-                    self.stage = Some(Stage::Close {
-                        deadline: now + CLOSE_WAIT,
+                    self.stage = Some(Stage::DiamondClose {
+                        deadline: now + DIAMOND_CLOSE_WAIT,
                     });
                 } else if now >= deadline {
                     self.stage = None;
                 }
             }
-            Stage::Close { deadline } => {
+            Stage::DiamondClose { deadline } => {
                 if now <= deadline
                     && let Some(mark) = find_mark(state, IconKind::Close)
                 {
                     self.stage = Some(Stage::Return {
-                        deadline: now + CLOSE_WAIT,
+                        deadline: now + RETURN_WAIT,
                     });
                     return Some(click_center(mark));
                 }
@@ -251,5 +252,13 @@ mod tests {
         state.update_at(vec![], start + Duration::from_secs(5));
         bot.next_action_at(&state, start + Duration::from_secs(5));
         assert!(!bot.is_running());
+        state.update_at(
+            vec![mark(IconKind::Back, 80)],
+            start + Duration::from_secs(6),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, start + Duration::from_secs(6)),
+            None
+        );
     }
 }
