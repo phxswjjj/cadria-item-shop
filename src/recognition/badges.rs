@@ -592,12 +592,62 @@ const COMPLETE_ANCHORS: [(usize, usize); 8] = [
     (62, 10),
 ];
 
+// Cache the first four anchor color tests as bit rows. Six matching anchors
+// require at least two of these four, at every supported scale.
+struct CompletionRows {
+    words: usize,
+    masks: [Vec<u64>; 4],
+}
+
+impl CompletionRows {
+    fn new(pixels: &[u8], width: usize, height: usize) -> Self {
+        let words = width.div_ceil(64) + 3;
+        let colors = COMPLETE_ANCHORS[..4]
+            .iter()
+            .map(|&(x, y)| {
+                let p = (y * COMPLETE.width + x) * 4;
+                [
+                    COMPLETE.pixels[p],
+                    COMPLETE.pixels[p + 1],
+                    COMPLETE.pixels[p + 2],
+                ]
+            })
+            .collect::<Vec<_>>();
+        let mut masks = std::array::from_fn(|_| vec![0; words * height]);
+        for (y, row) in pixels.chunks_exact(width * 4).take(height).enumerate() {
+            for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
+                for (i, color) in colors.iter().enumerate() {
+                    let error: u16 = (0..3).map(|c| u16::from(pixel[c].abs_diff(color[c]))).sum();
+                    if error <= 90 {
+                        masks[i][y * words + x / 64] |= 1 << (x % 64);
+                    }
+                }
+            }
+        }
+        Self { words, masks }
+    }
+
+    fn shifted(&self, anchor: usize, y: usize, word: usize, offset: usize) -> u64 {
+        let i = y * self.words + word + offset / 64;
+        let shift = offset % 64;
+        if shift == 0 {
+            self.masks[anchor][i]
+        } else {
+            (self.masks[anchor][i] >> shift) | (self.masks[anchor][i + 1] << (64 - shift))
+        }
+    }
+}
+
 fn find_complete_sizes(
     pixels: &[u8],
     width: usize,
     height: usize,
     sizes: impl IntoIterator<Item = usize>,
 ) -> Vec<IconMatch> {
+    if !valid_frame(pixels, width, height) {
+        return Vec::new();
+    }
+    let rows = CompletionRows::new(pixels, width, height);
     let mut candidates = Vec::new();
     for size in sizes {
         if !(49..=148).contains(&size) {
@@ -626,24 +676,36 @@ fn find_complete_sizes(
             .collect();
         let fine = probes(&COMPLETE, size, h, 16, 8);
         for y in 0..=height - h {
-            for x in 0..=width - size {
-                let mut hits = 0;
-                for (i, &(dx, dy, color)) in anchors.iter().enumerate() {
-                    let p = ((y + dy) * width + x + dx) * 4;
-                    let error: u16 = (0..3)
-                        .map(|c| u16::from(pixels[p + c].abs_diff(color[c])))
-                        .sum();
-                    hits += usize::from(error <= 90);
-                    if hits + anchors.len() - i - 1 < 6 {
-                        break;
+            for word in 0..=(width - size) / 64 {
+                let [a, b, c, d] = std::array::from_fn(|i| {
+                    let (dx, dy, _) = anchors[i];
+                    rows.shifted(i, y + dy, word, dx)
+                });
+                let mut positions = (a & b) | (c & d) | ((a | b) & (c | d));
+                while positions != 0 {
+                    let x = word * 64 + positions.trailing_zeros() as usize;
+                    positions &= positions - 1;
+                    if x > width - size {
+                        continue;
                     }
-                }
-                if hits < 6 {
-                    continue;
-                }
-                let error = score(pixels, width, x, y, &fine, 20);
-                if error != u32::MAX {
-                    candidates.push((error, COMPLETE.mark(x, y, size)));
+                    let mut hits = 0;
+                    for (i, &(dx, dy, color)) in anchors.iter().enumerate() {
+                        let p = ((y + dy) * width + x + dx) * 4;
+                        let error: u16 = (0..3)
+                            .map(|c| u16::from(pixels[p + c].abs_diff(color[c])))
+                            .sum();
+                        hits += usize::from(error <= 90);
+                        if hits + anchors.len() - i - 1 < 6 {
+                            break;
+                        }
+                    }
+                    if hits < 6 {
+                        continue;
+                    }
+                    let error = score(pixels, width, x, y, &fine, 20);
+                    if error != u32::MAX {
+                        candidates.push((error, COMPLETE.mark(x, y, size)));
+                    }
                 }
             }
         }
@@ -867,6 +929,21 @@ pub(super) fn belongs_to(empty: IconMatch, complete: IconMatch) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognizes_all_completed_bars_in_reported_row() {
+        let frame = include_bytes!("../../tests/fixtures/completed-work-bars-reported.bgra");
+        let found = find_complete(frame, 1120, 100);
+        assert_eq!(found.len(), 4, "{found:?}");
+        for x in [168usize, 306, 582, 720] {
+            assert!(
+                found
+                    .iter()
+                    .any(|m| m.x.abs_diff(x) <= 3 && m.y.abs_diff(44) <= 3),
+                "missing x={x}: {found:?}"
+            );
+        }
+    }
 
     #[test]
     fn general_manufacture_is_distinct_from_other_labels() {

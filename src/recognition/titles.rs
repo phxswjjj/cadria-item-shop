@@ -48,6 +48,47 @@ fn white(pixel: &[u8]) -> bool {
     pixel[2] > 180 && pixel[1] > 170 && pixel[0] > 155
 }
 
+fn six_of_eight([a, b, c, d, e, f, g, h]: [u64; 8]) -> u64 {
+    let first_two = (a & b) | (c & d) | ((a | b) & (c | d));
+    let last_two = (e & f) | (g & h) | ((e | f) & (g | h));
+    let first_three = (a & b & (c | d)) | (c & d & (a | b));
+    let last_three = (e & f & (g | h)) | (g & h & (e | f));
+    (first_two & e & f & g & h) | (first_three & last_three) | (a & b & c & d & last_two)
+}
+
+// One bit per white pixel. Shifted rows let us reject 64 possible title
+// positions at once before inspecting individual anchors.
+struct WhiteRows {
+    words: usize,
+    bits: Vec<u64>,
+}
+
+impl WhiteRows {
+    fn new(pixels: &[u8], width: usize, height: usize) -> Self {
+        // Padding permits shifted reads at the right edge of a row.
+        let words = width.div_ceil(64) + 3;
+        let mut bits = vec![0; words * height];
+        for (y, row) in pixels.chunks_exact(width * 4).take(height).enumerate() {
+            for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
+                if white(pixel) {
+                    bits[y * words + x / 64] |= 1 << (x % 64);
+                }
+            }
+        }
+        Self { words, bits }
+    }
+
+    fn shifted(&self, y: usize, word: usize, offset: usize) -> u64 {
+        let i = y * self.words + word + offset / 64;
+        let shift = offset % 64;
+        if shift == 0 {
+            self.bits[i]
+        } else {
+            (self.bits[i] >> shift) | (self.bits[i + 1] << (64 - shift))
+        }
+    }
+}
+
 fn height(title: &Title, width: usize) -> usize {
     (width * title.height + title.width / 2) / title.width
 }
@@ -144,6 +185,7 @@ fn find_title(pixels: &[u8], stride: usize, rows: usize, title: &Title) -> Vec<I
     if !valid_frame(pixels, stride, rows) {
         return Vec::new();
     }
+    let white_rows = WhiteRows::new(pixels, stride, rows);
     let mut candidates = Vec::new();
     for &w in title.sizes {
         let h = height(title, w);
@@ -162,30 +204,34 @@ fn find_title(pixels: &[u8], stride: usize, rows: usize, title: &Title) -> Vec<I
             .collect();
         let (letters, background) = probes(title, w, h);
         for y in 0..=rows - h {
-            for x in 0..=stride - w {
-                let mut hits = 0;
-                for (i, &(dx, dy)) in anchors.iter().enumerate() {
-                    let p = ((y + dy) * stride + x + dx) * 4;
-                    hits += usize::from(white(&pixels[p..p + 3]));
-                    if hits + anchors.len() - i - 1 < 6 {
-                        break;
+            for word in 0..=(stride - w) / 64 {
+                let anchor_bits = std::array::from_fn(|i| {
+                    let (dx, dy) = anchors[i];
+                    white_rows.shifted(y + dy, word, dx)
+                });
+                let mut positions = six_of_eight(anchor_bits);
+                while positions != 0 {
+                    let x = word * 64 + positions.trailing_zeros() as usize;
+                    positions &= positions - 1;
+                    if x > stride - w {
+                        continue;
                     }
-                }
-                if hits < 6 || !passes_probes(pixels, stride, x, y, &letters, &background) {
-                    continue;
-                }
-                let score = similarity(pixels, stride, x, y, w, h, title);
-                if score >= 72 {
-                    candidates.push((
-                        score,
-                        IconMatch {
-                            kind: title.kind,
-                            x,
-                            y,
-                            width: w,
-                            height: h,
-                        },
-                    ));
+                    if !passes_probes(pixels, stride, x, y, &letters, &background) {
+                        continue;
+                    }
+                    let score = similarity(pixels, stride, x, y, w, h, title);
+                    if score >= 72 {
+                        candidates.push((
+                            score,
+                            IconMatch {
+                                kind: title.kind,
+                                x,
+                                y,
+                                width: w,
+                                height: h,
+                            },
+                        ));
+                    }
                 }
             }
         }
@@ -230,6 +276,38 @@ pub(super) fn verify(pixels: &[u8], width: usize, height: usize, mark: IconMatch
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn six_anchor_filter_matches_all_combinations() {
+        for pattern in 0u32..256 {
+            let bits = std::array::from_fn(|i| if pattern & (1 << i) != 0 { u64::MAX } else { 0 });
+            assert_eq!(six_of_eight(bits) != 0, pattern.count_ones() >= 6);
+        }
+    }
+
+    #[test]
+    fn shifted_white_rows_preserve_pixel_positions_across_words() {
+        let (width, height) = (137usize, 3usize);
+        let mut pixels = vec![0; width * height * 4];
+        for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            if i % 7 == 0 || i % 11 == 0 {
+                pixel[..3].fill(255);
+            }
+        }
+        let rows = WhiteRows::new(&pixels, width, height);
+        for y in 0..height {
+            for offset in [0, 1, 63, 64, 65, 110] {
+                for word in 0..width.div_ceil(64) {
+                    let bits = rows.shifted(y, word, offset);
+                    for bit in 0..64 {
+                        let x = word * 64 + bit + offset;
+                        let expected = x < width && white(&pixels[(y * width + x) * 4..][..3]);
+                        assert_eq!(bits & (1 << bit) != 0, expected);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn recognizes_title_and_rejects_missing_text() {

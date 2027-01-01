@@ -13,6 +13,7 @@ use cadria_item_shop::recognition::{
 };
 use cadria_item_shop::state::{Scenario, StateMachine};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::ffi::c_void;
 use std::io;
 use std::mem::{size_of, zeroed};
@@ -1061,51 +1062,83 @@ fn reconnect_search_bounds(bounds: Rect) -> Option<(Rect, usize, usize)> {
     ))
 }
 
-fn work_bar_is_visible(bounds: Rect, mark: IconMatch) -> bool {
-    let Some(window_width) = bounds
+fn mark_patch(bounds: Rect, mark: IconMatch) -> Option<Rect> {
+    let window_width = bounds
         .right
         .checked_sub(bounds.left)
-        .and_then(|n| usize::try_from(n).ok())
-    else {
-        return false;
-    };
-    let Some(window_height) = bounds
+        .and_then(|n| usize::try_from(n).ok())?;
+    let window_height = bounds
         .bottom
         .checked_sub(bounds.top)
-        .and_then(|n| usize::try_from(n).ok())
-    else {
-        return false;
-    };
-    let Some(mark_right) = mark.x.checked_add(mark.width) else {
-        return false;
-    };
-    let Some(mark_bottom) = mark.y.checked_add(mark.height) else {
-        return false;
-    };
+        .and_then(|n| usize::try_from(n).ok())?;
+    let mark_right = mark.x.checked_add(mark.width)?;
+    let mark_bottom = mark.y.checked_add(mark.height)?;
     if mark_right > window_width || mark_bottom > window_height {
-        return false;
+        return None;
     }
     let left = mark.x.saturating_sub(3);
     let top = mark.y.saturating_sub(3);
-    let patch = Rect {
+    Some(Rect {
         left: bounds.left + left as i32,
         top: bounds.top + top as i32,
         right: bounds.left + mark_right.saturating_add(3).min(window_width) as i32,
         bottom: bounds.top + mark_bottom.saturating_add(3).min(window_height) as i32,
-    };
-    let Some((pixels, width, height)) = capture(patch) else {
-        return false;
-    };
-    verify_work_bar_at(
-        &pixels,
-        width,
-        height,
-        IconMatch {
-            x: mark.x - left,
-            y: mark.y - top,
-            ..mark
-        },
-    )
+    })
+}
+
+fn patch_area(patch: Rect) -> i64 {
+    i64::from(patch.right - patch.left) * i64::from(patch.bottom - patch.top)
+}
+
+fn patch_union(a: Rect, b: Rect) -> Rect {
+    Rect {
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    }
+}
+
+// Nearby marks share one GDI capture. Keep distant marks in separate
+// patches so a few small labels never force a full-window capture.
+fn visible_marks(bounds: Rect, marks: impl Iterator<Item = IconMatch>) -> HashSet<IconMatch> {
+    let mut marks: Vec<_> = marks.collect();
+    marks.sort_unstable_by_key(|mark| (mark.y, mark.x));
+    marks.dedup();
+    let mut groups: Vec<(Rect, Vec<IconMatch>)> = Vec::new();
+    for mark in marks {
+        let Some(patch) = mark_patch(bounds, mark) else {
+            continue;
+        };
+        let group = groups.iter_mut().find(|(region, _)| {
+            let union = patch_union(*region, patch);
+            patch_area(union) <= 1_000_000
+                && patch_area(union) <= 2 * (patch_area(*region) + patch_area(patch))
+        });
+        if let Some((region, members)) = group {
+            *region = patch_union(*region, patch);
+            members.push(mark);
+        } else {
+            groups.push((patch, vec![mark]));
+        }
+    }
+    let mut visible = HashSet::new();
+    for (region, members) in groups {
+        let Some((pixels, width, height)) = capture(region) else {
+            continue;
+        };
+        for mark in members {
+            let local = IconMatch {
+                x: mark.x - (region.left - bounds.left) as usize,
+                y: mark.y - (region.top - bounds.top) as usize,
+                ..mark
+            };
+            if verify_work_bar_at(&pixels, width, height, local) {
+                visible.insert(mark);
+            }
+        }
+    }
+    visible
 }
 
 enum ScanResult {
@@ -1784,27 +1817,36 @@ pub fn run(title: &str, enable_shop_manufacture_bot: bool) -> io::Result<()> {
                 }
                 resource_tracks
                     .retain(|track| now.duration_since(track.last_seen) < TRACK_RETENTION);
-                general_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                completed_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                full_work_bar_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                action_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                watch_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                power_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                back_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                faction_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                close_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                reconnect_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                war_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                war_manufacture_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                war_submit_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                submit_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                general_manufacture_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                manufacture_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                shop_orders_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                go_town_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                execute_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                diamond_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
-                leave_marks.retain(|&mark| work_bar_is_visible(bounds, mark));
+                let groups = [
+                    &mut general_marks,
+                    &mut completed_marks,
+                    &mut full_work_bar_marks,
+                    &mut action_marks,
+                    &mut watch_marks,
+                    &mut power_marks,
+                    &mut back_marks,
+                    &mut faction_marks,
+                    &mut close_marks,
+                    &mut reconnect_marks,
+                    &mut war_marks,
+                    &mut war_manufacture_marks,
+                    &mut war_submit_marks,
+                    &mut submit_marks,
+                    &mut general_manufacture_marks,
+                    &mut manufacture_marks,
+                    &mut shop_orders_marks,
+                    &mut go_town_marks,
+                    &mut execute_marks,
+                    &mut diamond_marks,
+                    &mut leave_marks,
+                ];
+                let visible = visible_marks(
+                    bounds,
+                    groups.iter().flat_map(|marks| marks.iter().copied()),
+                );
+                for marks in groups {
+                    marks.retain(|mark| visible.contains(mark));
+                }
                 let mut visible_marks =
                     merge_work_bar_marks(&general_marks, &full_work_bar_marks, &completed_marks);
                 visible_marks.extend_from_slice(&action_marks);

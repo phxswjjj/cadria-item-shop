@@ -6,7 +6,7 @@ const TEMPLATE: &[u8; TEMPLATE_WIDTH * TEMPLATE_HEIGHT * 4] =
 mod badges;
 mod titles;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IconKind {
     WorkBarEmpty,
     WorkBarComplete,
@@ -116,7 +116,7 @@ const TEMPLATES: &[Template] = &[
     },
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct IconMatch {
     pub kind: IconKind,
     pub x: usize,
@@ -196,19 +196,43 @@ fn overlaps(a: IconMatch, b: IconMatch) -> bool {
     intersection * 3 > union
 }
 
-// All work bars have a gold strip on their right edge. Check that strip
-// before evaluating the more expensive template samples.
-fn has_work_bar_rim(pixels: &[u8], stride: usize, x: usize, y: usize, w: usize, h: usize) -> bool {
-    let row = (y + h / 2) * stride;
-    [95, 93, 97].into_iter().any(|percent| {
-        let col = x + w * percent / 100;
-        [col, col.saturating_sub(1).max(x), (col + 1).min(x + w - 1)]
-            .into_iter()
-            .any(|col| {
-                let i = (row + col) * 4;
-                is_gold(&pixels[i..i + 3])
-            })
-    })
+// Cache gold pixels so the right-edge test can filter a whole row of
+// possible work-bar positions with bit operations.
+struct GoldRows {
+    words: usize,
+    bits: Vec<u64>,
+}
+
+impl GoldRows {
+    fn new(pixels: &[u8], width: usize, height: usize) -> Self {
+        let words = width.div_ceil(64) + 3;
+        let mut bits = vec![0; words * height];
+        for (y, row) in pixels.chunks_exact(width * 4).take(height).enumerate() {
+            for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
+                if is_gold(pixel) {
+                    bits[y * words + x / 64] |= 1 << (x % 64);
+                }
+            }
+        }
+        Self { words, bits }
+    }
+
+    fn rim_positions(&self, y: usize, word: usize, w: usize) -> u64 {
+        let mut positions = 0;
+        for percent in [95, 93, 97] {
+            let col = w * percent / 100;
+            for offset in [col, col.saturating_sub(1), (col + 1).min(w - 1)] {
+                let i = y * self.words + word + offset / 64;
+                let shift = offset % 64;
+                positions |= if shift == 0 {
+                    self.bits[i]
+                } else {
+                    (self.bits[i] >> shift) | (self.bits[i + 1] << (64 - shift))
+                };
+            }
+        }
+        positions
+    }
 }
 
 // Compare the same normalized positions for every template. Bilinear sampling
@@ -256,6 +280,7 @@ fn work_bar_score(
 }
 
 fn find_work_bars(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> {
+    let gold_rows = GoldRows::new(pixels, width, height);
     let mut candidates = Vec::new();
     for template in TEMPLATES
         .iter()
@@ -279,37 +304,44 @@ fn find_work_bars(pixels: &[u8], width: usize, height: usize) -> Vec<IconMatch> 
             let max_x = width - icon_width;
             let max_y = height - icon_height;
             for y in (0..=max_y).step_by(4) {
-                for x in (0..=max_x).step_by(4) {
-                    if !has_work_bar_rim(pixels, width, x, y, icon_width, icon_height)
-                        || badges::score(pixels, width, x, y, &coarse, 48) == u32::MAX
-                    {
-                        continue;
-                    }
-                    let mut best = None;
-                    for yy in y.saturating_sub(2)..=(y + 2).min(max_y) {
-                        for xx in x.saturating_sub(2)..=(x + 2).min(max_x) {
-                            let exact = difference(pixels, width, xx, yy, &exact_fine, 22);
-                            let score = if exact != u32::MAX {
-                                exact
-                            } else {
-                                badges::score(pixels, width, xx, yy, &fine, 18).saturating_add(5)
-                            };
-                            if score != u32::MAX && best.is_none_or(|(old, _, _)| score < old) {
-                                best = Some((score, xx, yy));
+                for word in 0..=max_x / 64 {
+                    let mut positions =
+                        gold_rows.rim_positions(y + icon_height / 2, word, icon_width)
+                            & 0x1111_1111_1111_1111;
+                    while positions != 0 {
+                        let x = word * 64 + positions.trailing_zeros() as usize;
+                        positions &= positions - 1;
+                        if x > max_x || badges::score(pixels, width, x, y, &coarse, 48) == u32::MAX
+                        {
+                            continue;
+                        }
+                        let mut best = None;
+                        for yy in y.saturating_sub(2)..=(y + 2).min(max_y) {
+                            for xx in x.saturating_sub(2)..=(x + 2).min(max_x) {
+                                let exact = difference(pixels, width, xx, yy, &exact_fine, 22);
+                                let score = if exact != u32::MAX {
+                                    exact
+                                } else {
+                                    badges::score(pixels, width, xx, yy, &fine, 18)
+                                        .saturating_add(5)
+                                };
+                                if score != u32::MAX && best.is_none_or(|(old, _, _)| score < old) {
+                                    best = Some((score, xx, yy));
+                                }
                             }
                         }
-                    }
-                    if let Some((score, x, y)) = best {
-                        candidates.push((
-                            score,
-                            IconMatch {
-                                kind: template.kind,
-                                x,
-                                y,
-                                width: icon_width,
-                                height: icon_height,
-                            },
-                        ));
+                        if let Some((score, x, y)) = best {
+                            candidates.push((
+                                score,
+                                IconMatch {
+                                    kind: template.kind,
+                                    x,
+                                    y,
+                                    width: icon_width,
+                                    height: icon_height,
+                                },
+                            ));
+                        }
                     }
                 }
             }
@@ -1169,7 +1201,6 @@ mod tests {
             }
         }
     }
-
     #[test]
     fn rejects_missing_invalid_and_non_resource_crops() {
         let (_, previous) = resource_crop(&TEMPLATES[1], 61, 100, 90);
