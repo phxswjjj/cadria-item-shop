@@ -57,7 +57,7 @@
     <nav aria-label="文件導覽">
       <a href="index.html">文件索引</a>
       <a href="#conditions">啟動條件</a><a href="#action">操作方式</a>
-      <a href="#cooldown">冷卻與優先順序</a>
+      <a href="#cooldown">優先順序</a>
       <a href="shop-orders-complete-bot.html">商舖訂單製作完成 Bot</a>
       <a href="state-and-bot.html">狀態機與 Bot 規則</a>
     </nav>
@@ -75,7 +75,7 @@
           <p>畫面標記中存在 <code>作業欄(空)</code>。</p>
         </article>
       </div>
-      <p class="note">店舖製作 Bot 預設不啟用。啟動程式時加入 <code>--enable-shop-manufacture-bot</code> 才會啟用，例如 <code>cargo run --release -- --enable-shop-manufacture-bot</code>。流程從點擊空作業欄時開始計算 1 分鐘冷卻。條件不成立或仍在冷卻時，不會啟動這個製作流程。</p>
+      <p class="note">店舖製作 Bot 預設不啟用。啟動程式時加入 <code>--enable-shop-manufacture-bot</code> 才會啟用，例如 <code>cargo run --release -- --enable-shop-manufacture-bot</code>。啟用後，符合啟動條件即可開始流程。</p>
     </section>
 
     <section id="action">
@@ -103,10 +103,9 @@
     </section>
 
     <section id="cooldown">
-      <h2>冷卻與優先順序</h2>
+      <h2>優先順序</h2>
       <article>
         <ul>
-          <li>點擊 <code>作業欄(空)</code> 時開始 1 分鐘冷卻，流程完成或逾時後也要等冷卻結束才可再次啟動。</li>
           <li>若店舖情境同時有空作業欄與一般資源收取標記，MainBot 優先啟動店舖製作流程。</li>
           <li>店舖製作流程正在執行時，MainBot 會先推進該流程，暫不執行一般資源收取操作。</li>
           <li>材料符合條件時不等待「收取資源」或製造結果標記。若關閉標記不存在但返回標記可見，流程會進入返回步驟再點擊。</li>

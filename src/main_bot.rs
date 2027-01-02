@@ -15,7 +15,6 @@ const RESOURCE_CLICK_COOLDOWN: Duration = Duration::from_secs(60);
 const RESOURCE_MOVE_COOLDOWN: Duration = Duration::from_secs(30 * 60);
 const SHOP_ORDERS_CLICK_COOLDOWN: Duration = Duration::from_secs(10);
 const SHOP_COMPLETE_CLICK_COOLDOWN: Duration = Duration::from_secs(10);
-const SHOP_MANUFACTURE_COOLDOWN: Duration = Duration::from_secs(60);
 const FACTION_ORDERS_COMPLETE_COOLDOWN: Duration = Duration::from_secs(10);
 const MANUFACTURE_MARKER_COOLDOWN: Duration = Duration::from_secs(60);
 const MANUFACTURE_MARKER_POSITION_TOLERANCE: usize = 20;
@@ -36,7 +35,6 @@ pub struct MainBot {
     last_resource_move: Option<Instant>,
     last_shop_orders_click: Option<Instant>,
     last_shop_complete_click: Option<Instant>,
-    last_shop_manufacture_start: Option<Instant>,
     last_faction_orders_flow_completed: Option<Instant>,
     last_faction_orders_click: Option<Instant>,
     last_manufacture_marker_clicks: Vec<ManufactureMarkerClick>,
@@ -80,7 +78,6 @@ impl MainBot {
             last_resource_move: None,
             last_shop_orders_click: None,
             last_shop_complete_click: None,
-            last_shop_manufacture_start: None,
             last_faction_orders_flow_completed: None,
             last_faction_orders_click: None,
             last_manufacture_marker_clicks: Vec::new(),
@@ -145,11 +142,7 @@ impl MainBot {
                         && state
                             .marks()
                             .iter()
-                            .any(|mark| mark.kind == IconKind::WorkBarEmpty)
-                        && self.last_shop_manufacture_start.is_none_or(|last| {
-                            Instant::now().saturating_duration_since(last)
-                                >= SHOP_MANUFACTURE_COOLDOWN
-                        }) =>
+                            .any(|mark| mark.kind == IconKind::WorkBarEmpty) =>
                 {
                     "ShopManufactureBot"
                 }
@@ -269,13 +262,9 @@ impl MainBot {
             .copied();
         if self.shop_manufacture_enabled
             && let Some(work_bar) = work_bar
-            && self
-                .last_shop_manufacture_start
-                .is_none_or(|last| now.saturating_duration_since(last) >= SHOP_MANUFACTURE_COOLDOWN)
         {
             let mut flow = ShopManufactureBot::default();
             let action = flow.start(work_bar, now);
-            self.last_shop_manufacture_start = Some(now);
             self.active_shop_manufacture = Some(flow);
             return Some(action);
         }
@@ -656,6 +645,59 @@ mod tests {
             None
         );
         assert_eq!(bot.active_bot_name(), Some("ShopManufactureBot"));
+    }
+
+    #[test]
+    fn shop_manufacture_can_restart_immediately_after_completion() {
+        let start = Instant::now();
+        let mut bot = MainBot::new(true);
+        let mut state = StateMachine::default();
+        state.update_at(
+            vec![
+                mark(IconKind::GoTown, 5, 5, 20, 20),
+                mark(IconKind::WorkBarEmpty, 40, 50, 30, 20),
+            ],
+            start,
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 600, start),
+            Some(BotAction::MouseClick { x: 55, y: 60 })
+        );
+
+        state.update_at(
+            vec![mark(IconKind::DeceptionWatch, 100, 50, 30, 20)],
+            start + Duration::from_secs(1),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 600, start + Duration::from_secs(1)),
+            Some(BotAction::MouseClick { x: 115, y: 60 })
+        );
+
+        state.update_at(
+            vec![mark(IconKind::Close, 150, 50, 30, 20)],
+            start + Duration::from_secs(2),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 600, start + Duration::from_secs(2)),
+            Some(BotAction::MouseClick { x: 165, y: 60 })
+        );
+
+        state.update_at(
+            vec![
+                mark(IconKind::GoTown, 5, 5, 20, 20),
+                mark(IconKind::Back, 200, 50, 30, 20),
+                mark(IconKind::WorkBarEmpty, 40, 50, 30, 20),
+            ],
+            start + Duration::from_secs(3),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 600, start + Duration::from_secs(3)),
+            Some(BotAction::MouseClick { x: 215, y: 60 })
+        );
+        assert_eq!(
+            bot.next_action_at(&state, 600, start + Duration::from_secs(3)),
+            Some(BotAction::MouseClick { x: 55, y: 60 })
+        );
     }
 
     #[test]
