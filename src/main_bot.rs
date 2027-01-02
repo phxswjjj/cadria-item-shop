@@ -653,8 +653,9 @@ mod tests {
         );
         assert_eq!(
             bot.next_action_at(&state, 600, start + Duration::from_secs(60)),
-            Some(BotAction::MouseClick { x: 55, y: 60 })
+            None
         );
+        assert_eq!(bot.active_bot_name(), Some("ShopManufactureBot"));
     }
 
     #[test]

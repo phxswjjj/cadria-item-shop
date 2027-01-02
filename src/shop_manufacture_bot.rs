@@ -1,17 +1,13 @@
 use crate::bot_action::{BotAction, click_center};
 use crate::recognition::{IconKind, IconMatch};
 use crate::state::StateMachine;
-use std::time::{Duration, Instant};
-
-const ITEM_WAIT: Duration = Duration::from_secs(10);
-const CLOSE_OR_RETURN_WAIT: Duration = Duration::from_secs(2);
-const RETURN_WAIT: Duration = Duration::from_secs(2);
+use std::time::Instant;
 
 #[derive(Debug, Clone, Copy)]
 enum Stage {
-    Item { deadline: Instant },
-    CloseOrReturn { deadline: Instant },
-    Return { deadline: Instant },
+    Item,
+    CloseOrReturn,
+    Return,
 }
 
 /// Executes the 六合之力 shop manufacture workflow after an empty work-bar click.
@@ -21,10 +17,8 @@ pub struct ShopManufactureBot {
 }
 
 impl ShopManufactureBot {
-    pub(crate) fn start(&mut self, work_bar: IconMatch, now: Instant) -> BotAction {
-        self.stage = Some(Stage::Item {
-            deadline: now + ITEM_WAIT,
-        });
+    pub(crate) fn start(&mut self, work_bar: IconMatch, _now: Instant) -> BotAction {
+        self.stage = Some(Stage::Item);
         click_center(work_bar)
     }
 
@@ -35,50 +29,28 @@ impl ShopManufactureBot {
     pub(crate) fn next_action_at(
         &mut self,
         state: &StateMachine,
-        now: Instant,
+        _now: Instant,
     ) -> Option<BotAction> {
         match self.stage? {
-            Stage::Item { deadline } => {
-                if now <= deadline
-                    && let Some(mark) = find_item_mark(state)
-                {
-                    self.stage = Some(Stage::CloseOrReturn {
-                        deadline: now + CLOSE_OR_RETURN_WAIT,
-                    });
+            Stage::Item => {
+                if let Some(mark) = find_item_mark(state) {
+                    self.stage = Some(Stage::CloseOrReturn);
                     return Some(click_center(mark));
-                }
-                if now >= deadline {
-                    self.stage = None;
                 }
             }
-            Stage::CloseOrReturn { deadline } => {
-                if now <= deadline
-                    && let Some(mark) = find_mark(state, IconKind::Close)
-                {
-                    self.stage = Some(Stage::Return {
-                        deadline: now + RETURN_WAIT,
-                    });
+            Stage::CloseOrReturn => {
+                if let Some(mark) = find_mark(state, IconKind::Close) {
+                    self.stage = Some(Stage::Return);
                     return Some(click_center(mark));
                 }
-                if now <= deadline
-                    && let Some(mark) = find_mark(state, IconKind::Back)
-                {
-                    self.stage = None;
-                    return Some(click_center(mark));
-                }
-                if now >= deadline {
-                    self.stage = None;
+                if find_mark(state, IconKind::Back).is_some() {
+                    self.stage = Some(Stage::Return);
                 }
             }
-            Stage::Return { deadline } => {
-                if now <= deadline
-                    && let Some(mark) = find_mark(state, IconKind::Back)
-                {
+            Stage::Return => {
+                if let Some(mark) = find_mark(state, IconKind::Back) {
                     self.stage = None;
                     return Some(click_center(mark));
-                }
-                if now >= deadline {
-                    self.stage = None;
                 }
             }
         }
@@ -135,6 +107,11 @@ mod tests {
         );
         assert_eq!(
             bot.next_action_at(&state, start + Duration::from_secs(2)),
+            None
+        );
+        assert!(bot.is_running());
+        assert_eq!(
+            bot.next_action_at(&state, start + Duration::from_secs(3)),
             Some(BotAction::MouseClick { x: 50, y: 15 })
         );
         assert!(!bot.is_running());
@@ -172,17 +149,25 @@ mod tests {
     }
 
     #[test]
-    fn missing_item_ends_flow_after_ten_seconds() {
+    fn keeps_searching_for_item_until_it_appears() {
         let start = Instant::now();
         let mut bot = ShopManufactureBot::default();
-        let state = StateMachine::default();
+        let mut state = StateMachine::default();
         bot.start(mark(IconKind::WorkBarEmpty, 0), start);
-        bot.next_action_at(&state, start + Duration::from_secs(10));
-        assert!(!bot.is_running());
+        bot.next_action_at(&state, start + Duration::from_secs(30));
+        assert!(bot.is_running());
+        state.update_at(
+            vec![mark(IconKind::SixfoldPower, 20)],
+            start + Duration::from_secs(31),
+        );
+        assert_eq!(
+            bot.next_action_at(&state, start + Duration::from_secs(31)),
+            Some(BotAction::MouseClick { x: 30, y: 15 })
+        );
     }
 
     #[test]
-    fn ends_when_neither_close_nor_back_appears_within_two_seconds() {
+    fn waits_for_close_or_back_without_timeout() {
         let start = Instant::now();
         let mut bot = ShopManufactureBot::default();
         let mut state = StateMachine::default();
@@ -192,16 +177,20 @@ mod tests {
             start + Duration::from_secs(1),
         );
         bot.next_action_at(&state, start + Duration::from_secs(1));
-        state.update_at(vec![], start + Duration::from_secs(3));
-        bot.next_action_at(&state, start + Duration::from_secs(3));
-        assert!(!bot.is_running());
+        state.update_at(vec![], start + Duration::from_secs(30));
+        bot.next_action_at(&state, start + Duration::from_secs(30));
+        assert!(bot.is_running());
         state.update_at(
             vec![mark(IconKind::Back, 80)],
-            start + Duration::from_secs(4),
+            start + Duration::from_secs(31),
         );
         assert_eq!(
-            bot.next_action_at(&state, start + Duration::from_secs(4)),
+            bot.next_action_at(&state, start + Duration::from_secs(31)),
             None
+        );
+        assert_eq!(
+            bot.next_action_at(&state, start + Duration::from_secs(32)),
+            Some(BotAction::MouseClick { x: 90, y: 15 })
         );
     }
 }
